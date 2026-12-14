@@ -1,8 +1,8 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './style.css';
-import { PixelsPerInch } from 'pdfjs-dist';
+import { AbortException, PixelsPerInch, RenderingCancelledException } from 'pdfjs-dist';
 import { initPdfWorker } from './pdf/pdfWorker.js';
-import { loadPdfFromFile } from './pdf/pdfLoader.js';
+import { cancelActivePdfLoad, loadPdfFromFile } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
 
 const MIN_ZOOM = 0.5;
@@ -37,7 +37,12 @@ const state = {
   currentPage: 0,
   totalPages: 0,
   zoom: DEFAULT_ZOOM,
+  isLoading: false,
+  isRendering: false,
 };
+
+// Tăng mỗi khi chọn file mới để bỏ qua kết quả async đến trễ của file cũ
+let activeLoadId = 0;
 
 function showBanner(message, type = 'info') {
   statusBannerEl.textContent = message;
@@ -61,24 +66,53 @@ function updateToolbar() {
   zoomInBtn.disabled = !hasDoc || state.zoom >= MAX_ZOOM;
 }
 
-async function renderCurrentPage() {
-  if (!state.pdfDocument) {
+// Giải phóng tài liệu PDF cũ qua loadingTask.destroy() (PDFDocumentProxy không có hàm destroy)
+async function destroyPdfDocument(doc) {
+  if (!doc) {
+    return;
+  }
+  const destroyPromise =
+    typeof doc.destroy === 'function'
+      ? doc.destroy()
+      : typeof doc.loadingTask?.destroy === 'function'
+        ? doc.loadingTask.destroy()
+        : typeof doc.cleanup === 'function'
+          ? doc.cleanup()
+          : Promise.resolve();
+
+  await Promise.race([
+    destroyPromise,
+    new Promise((resolve) => setTimeout(resolve, 1500)),
+  ]);
+}
+
+async function renderCurrentPage(expectedLoadId = activeLoadId) {
+  const targetDocument = state.pdfDocument;
+  if (!targetDocument) {
     return;
   }
 
   updateToolbar();
   const renderScale = state.zoom * PixelsPerInch.PDF_TO_CSS_UNITS;
+  state.isRendering = true;
 
   try {
     const result = await pageRenderer.renderPage(
-      state.pdfDocument,
+      targetDocument,
       state.currentPage,
       renderScale
     );
 
-    if (result.cancelled) {
+    if (
+      result.cancelled ||
+      expectedLoadId !== activeLoadId ||
+      state.pdfDocument !== targetDocument
+    ) {
       return;
     }
+
+    emptyStateEl.hidden = true;
+    pdfPageEl.hidden = false;
 
     if (!result.hasSelectableText) {
       showBanner(
@@ -88,19 +122,57 @@ async function renderCurrentPage() {
     } else {
       hideBanner();
     }
-  } catch {
+  } catch (error) {
+    // Bỏ qua lỗi hủy render chủ động
+    if (
+      error instanceof RenderingCancelledException ||
+      error instanceof AbortException ||
+      error?.name === 'RenderingCancelledException' ||
+      error?.name === 'AbortException'
+    ) {
+      return;
+    }
+    if (expectedLoadId !== activeLoadId || state.pdfDocument !== targetDocument) {
+      return;
+    }
+    pageRenderer.clear();
+    pdfPageEl.hidden = true;
     showBanner('Không thể hiển thị trang PDF này. File có thể bị lỗi.', 'error');
+  } finally {
+    if (expectedLoadId === activeLoadId) {
+      state.isRendering = false;
+    }
   }
 }
 
+// Hủy các tác vụ đang chạy, xóa sạch canvas/text layer và giải phóng PDF cũ
 async function resetDocument() {
-  pageRenderer.cancel();
-  if (state.pdfDocument) {
-    await state.pdfDocument.destroy();
-    state.pdfDocument = null;
+  try {
+    await cancelActivePdfLoad();
+    await pageRenderer.cancel();
+    console.log('[PDF] Đã cancel render & load cũ');
+  } catch (error) {
+    console.warn('[PDF] Lỗi khi cancel render/load cũ:', error);
+  } finally {
+    pageRenderer.clear();
   }
+
+  const docToDestroy = state.pdfDocument;
+  state.pdfDocument = null;
+
+  if (docToDestroy) {
+    try {
+      await destroyPdfDocument(docToDestroy);
+      console.log('[PDF] Đã destroy tài liệu cũ');
+    } catch (error) {
+      console.warn('[PDF] Lỗi khi destroy tài liệu cũ (vẫn tiếp tục):', error);
+    }
+  }
+
   state.currentPage = 0;
   state.totalPages = 0;
+  state.zoom = DEFAULT_ZOOM;
+  state.isRendering = false;
   pdfPageEl.hidden = true;
   emptyStateEl.hidden = false;
   updateToolbar();
@@ -108,30 +180,56 @@ async function resetDocument() {
 
 fileInput.addEventListener('change', async (event) => {
   const file = event.target.files?.[0];
+  // Reset input.value ngay sau khi lấy file để chọn lại cùng file vẫn kích hoạt change
+  fileInput.value = '';
   if (!file) {
     return;
   }
 
+  const loadId = ++activeLoadId;
+  const isStaleLoad = () => loadId !== activeLoadId;
+
+  console.log('[PDF] Bắt đầu chọn file:', file.name);
+  state.isLoading = true;
   fileNameEl.textContent = file.name;
   hideBanner();
-  await resetDocument();
 
   try {
-    const pdfDocument = await loadPdfFromFile(file);
+    await resetDocument();
+    if (isStaleLoad()) {
+      return;
+    }
+
+    const pdfDocument = await loadPdfFromFile(file, { isStale: isStaleLoad });
+    if (!pdfDocument || isStaleLoad()) {
+      if (pdfDocument) {
+        await destroyPdfDocument(pdfDocument).catch(() => {});
+      }
+      return;
+    }
+
+    console.log('[PDF] Đã load file mới:', file.name, `(${pdfDocument.numPages} trang)`);
     state.pdfDocument = pdfDocument;
     state.totalPages = pdfDocument.numPages;
     state.currentPage = 1;
     state.zoom = DEFAULT_ZOOM;
 
-    emptyStateEl.hidden = true;
-    pdfPageEl.hidden = false;
-    await renderCurrentPage();
+    await renderCurrentPage(loadId);
+    if (!isStaleLoad() && state.pdfDocument === pdfDocument) {
+      console.log('[PDF] Đã render xong trang 1 của:', file.name);
+    }
   } catch (error) {
-    showBanner(error.message || 'Không thể mở file PDF.', 'error');
-    updateToolbar();
+    if (isStaleLoad()) {
+      return;
+    }
+    await resetDocument();
+    if (!isStaleLoad()) {
+      showBanner(error.message || 'Không thể mở file PDF.', 'error');
+    }
   } finally {
-    // Cho phép chọn lại cùng một file nếu cần thử lại
-    fileInput.value = '';
+    if (!isStaleLoad()) {
+      state.isLoading = false;
+    }
   }
 });
 

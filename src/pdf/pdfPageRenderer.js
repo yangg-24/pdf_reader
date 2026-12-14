@@ -15,23 +15,66 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
     textLayerContainer.classList.remove('selecting');
   });
 
-  function cancelActiveRender() {
-    if (activeRenderTask) {
-      activeRenderTask.cancel();
-      activeRenderTask = null;
-    }
+  // Chờ promise trong giới hạn thời gian ngắn để tránh treo luồng dọn dẹp
+  function settleWithin(promise, timeoutMs = 1000) {
+    return Promise.race([
+      promise.catch(() => {}),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  }
+
+  // Hủy tác vụ render/textLayer hiện tại và chờ canvas được giải phóng hoàn toàn
+  async function cancelActiveTasks() {
     if (activeTextLayer) {
-      activeTextLayer.cancel();
+      try {
+        activeTextLayer.cancel();
+      } catch {
+        // Bỏ qua lỗi khi hủy text layer
+      }
       activeTextLayer = null;
     }
+
+    if (activeRenderTask) {
+      const taskToCancel = activeRenderTask;
+      activeRenderTask = null;
+      try {
+        taskToCancel.cancel();
+      } catch {
+        // Bỏ qua lỗi khi gọi cancel
+      }
+      await settleWithin(taskToCancel.promise);
+    }
+  }
+
+  async function cancel() {
+    currentRenderId += 1;
+    await cancelActiveTasks();
+  }
+
+  // Xóa sạch bitmap trên canvas và nội dung text layer cũ để tránh sót ảnh trang trước
+  function clear() {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.width = 0;
+    canvas.height = 0;
+    canvas.style.width = '';
+    canvas.style.height = '';
+    pageContainer.style.width = '';
+    pageContainer.style.height = '';
+    pageContainer.style.removeProperty('--total-scale-factor');
+    textLayerContainer.classList.remove('selecting');
+    textLayerContainer.replaceChildren();
   }
 
   async function renderPage(pdfDocument, pageNumber, scale) {
     const renderId = ++currentRenderId;
-    cancelActiveRender();
+    await cancelActiveTasks();
+
+    if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
+      return { cancelled: true, hasSelectableText: true };
+    }
 
     const page = await pdfDocument.getPage(pageNumber);
-    if (renderId !== currentRenderId) {
+    if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
       return { cancelled: true, hasSelectableText: true };
     }
 
@@ -66,7 +109,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
       await activeRenderTask.promise;
       activeRenderTask = null;
 
-      if (renderId !== currentRenderId) {
+      if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
         return { cancelled: true, hasSelectableText: true };
       }
 
@@ -82,7 +125,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
 
       await activeTextLayer.render();
 
-      if (renderId !== currentRenderId) {
+      if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
         return { cancelled: true, hasSelectableText: true };
       }
 
@@ -98,6 +141,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
       return { cancelled: false, hasSelectableText };
     } catch (error) {
       if (
+        renderId !== currentRenderId ||
         error instanceof RenderingCancelledException ||
         error instanceof AbortException ||
         error?.name === 'RenderingCancelledException' ||
@@ -111,6 +155,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
 
   return {
     renderPage,
-    cancel: cancelActiveRender,
+    cancel,
+    clear,
   };
 }

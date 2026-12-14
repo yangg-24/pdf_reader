@@ -1,5 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 
+let activeLoadingTask = null;
+
 // Kiểm tra chữ ký "%PDF-" trong 1024 byte đầu để phát hiện sớm file không phải PDF
 function hasPdfSignature(buffer) {
   const headerLength = Math.min(buffer.byteLength, 1024);
@@ -8,8 +10,23 @@ function hasPdfSignature(buffer) {
   return headerText.includes('%PDF-');
 }
 
+// Hủy loadingTask đang chạy dở (nếu có) khi người dùng chuyển sang file khác
+export async function cancelActivePdfLoad() {
+  if (!activeLoadingTask) {
+    return;
+  }
+
+  const taskToDestroy = activeLoadingTask;
+  activeLoadingTask = null;
+  try {
+    await taskToDestroy.destroy();
+  } catch {
+    // Bỏ qua lỗi nếu task đã bị hủy trước đó
+  }
+}
+
 // Đọc File từ máy bằng ArrayBuffer và mở tài liệu PDF bằng PDF.js
-export async function loadPdfFromFile(file) {
+export async function loadPdfFromFile(file, { isStale } = {}) {
   if (!file) {
     throw new Error('Chưa có file nào được chọn.');
   }
@@ -21,14 +38,36 @@ export async function loadPdfFromFile(file) {
     throw new Error('Không thể đọc dữ liệu từ file đã chọn.');
   }
 
+  if (isStale?.()) {
+    return null;
+  }
+
   if (arrayBuffer.byteLength === 0 || !hasPdfSignature(arrayBuffer)) {
     throw new Error('File đã chọn không phải là file PDF hợp lệ.');
   }
 
+  await cancelActivePdfLoad();
+  if (isStale?.()) {
+    return null;
+  }
+
+  const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
+  activeLoadingTask = loadingTask;
+
   try {
-    const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer });
-    return await loadingTask.promise;
+    const pdfDocument = await loadingTask.promise;
+
+    // Nếu lượt tải này đã bị thay thế bởi file mới thì hủy tài liệu vừa tải xong
+    if (loadingTask.destroyed || isStale?.()) {
+      await (pdfDocument.loadingTask?.destroy() ?? Promise.resolve()).catch(() => {});
+      return null;
+    }
+
+    return pdfDocument;
   } catch (error) {
+    if (loadingTask.destroyed || isStale?.()) {
+      return null;
+    }
     if (error?.name === 'PasswordException') {
       throw new Error('File PDF này được bảo vệ bằng mật khẩu nên chưa thể mở.');
     }
@@ -36,5 +75,9 @@ export async function loadPdfFromFile(file) {
       throw new Error('File PDF bị hỏng hoặc không đúng định dạng chuẩn.');
     }
     throw new Error('Không thể mở file PDF. Vui lòng kiểm tra lại file.');
+  } finally {
+    if (activeLoadingTask === loadingTask) {
+      activeLoadingTask = null;
+    }
   }
 }
