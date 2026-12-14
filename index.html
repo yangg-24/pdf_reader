@@ -28,16 +28,33 @@
 
     <div id="status-banner" class="status-banner" role="status" hidden></div>
 
-    <main id="viewer-container" class="viewer-container">
-      <p id="empty-state" class="empty-state">
-        Chọn một file PDF từ máy tính để bắt đầu xem và bôi đen văn bản.
-      </p>
+    <div class="workspace">
+      <main id="viewer-container" class="viewer-container">
+        <p id="empty-state" class="empty-state">
+          Chọn một file PDF từ máy tính để bắt đầu xem và bôi đen văn bản.
+        </p>
 
-      <div id="pdf-page" class="pdf-page" hidden>
-        <canvas id="pdf-canvas"></canvas>
-        <div id="text-layer" class="textLayer"></div>
-      </div>
-    </main>
+        <div id="pdf-page" class="pdf-page" hidden>
+          <canvas id="pdf-canvas"></canvas>
+          <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
+          <div id="text-layer" class="textLayer"></div>
+        </div>
+      </main>
+
+      <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu">
+        <div class="word-panel-header">
+          <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
+        </div>
+        <p id="word-list-empty" class="word-list-empty">
+          Bôi đen một từ trong PDF để thêm vào danh sách.
+        </p>
+        <ul id="word-list" class="word-list"></ul>
+      </aside>
+    </div>
+
+    <button id="add-word-btn" class="add-word-btn" type="button" hidden>
+      Thêm vào bảng
+    </button>
 
     <script type="module" src="/src/main.js"></script>
   </body>

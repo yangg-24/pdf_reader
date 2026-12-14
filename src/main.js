@@ -4,6 +4,10 @@ import { AbortException, PixelsPerInch, RenderingCancelledException } from 'pdfj
 import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromFile } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
+import { createWordStore } from './word/store.js';
+import { createSelectionController } from './word/selection.js';
+import { createHighlightLayer } from './word/highlights.js';
+import { createWordList } from './word/wordList.js';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.0;
@@ -21,22 +25,35 @@ const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomInBtn = document.getElementById('zoom-in-btn');
 const zoomIndicatorEl = document.getElementById('zoom-indicator');
 const statusBannerEl = document.getElementById('status-banner');
+const viewerContainerEl = document.getElementById('viewer-container');
 const emptyStateEl = document.getElementById('empty-state');
 const pdfPageEl = document.getElementById('pdf-page');
 const pdfCanvasEl = document.getElementById('pdf-canvas');
+const highlightLayerEl = document.getElementById('highlight-layer');
 const textLayerEl = document.getElementById('text-layer');
+const addWordBtnEl = document.getElementById('add-word-btn');
+const wordListEl = document.getElementById('word-list');
+const wordListEmptyEl = document.getElementById('word-list-empty');
+const wordCountEl = document.getElementById('word-count');
 
 const pageRenderer = createPdfPageRenderer({
   pageContainer: pdfPageEl,
   canvas: pdfCanvasEl,
   textLayerContainer: textLayerEl,
+  highlightLayerContainer: highlightLayerEl,
 });
+
+const wordStore = createWordStore();
+const highlightLayer = createHighlightLayer(highlightLayerEl);
 
 const state = {
   pdfDocument: null,
+  docId: null,
   currentPage: 0,
   totalPages: 0,
   zoom: DEFAULT_ZOOM,
+  currentRenderScale: 0,
+  currentPageText: '',
   isLoading: false,
   isRendering: false,
 };
@@ -86,11 +103,76 @@ async function destroyPdfDocument(doc) {
   ]);
 }
 
+function renderHighlightsForCurrentPage() {
+  if (!state.docId || !state.currentPage || !state.currentRenderScale) {
+    highlightLayer.clear();
+    return;
+  }
+  const pageEntries = wordStore.getEntriesByPage(state.docId, state.currentPage);
+  highlightLayer.render(pageEntries, state.currentRenderScale);
+}
+
+function renderWordListForCurrentDoc() {
+  const docEntries = wordStore.getEntriesByDoc(state.docId);
+  wordList.render(docEntries);
+}
+
+const wordList = createWordList({
+  listEl: wordListEl,
+  emptyEl: wordListEmptyEl,
+  countEl: wordCountEl,
+  onSelectEntry: (entry) => {
+    if (!state.pdfDocument || entry.docId !== state.docId) {
+      return;
+    }
+    if (entry.page !== state.currentPage) {
+      state.currentPage = entry.page;
+      renderCurrentPage();
+    }
+  },
+  onDeleteEntry: (entry) => {
+    wordStore.removeEntry(entry.id);
+    renderWordListForCurrentDoc();
+    renderHighlightsForCurrentPage();
+  },
+});
+
+const selectionController = createSelectionController({
+  viewerContainerEl,
+  pageContainerEl: pdfPageEl,
+  textLayerEl,
+  addButtonEl: addWordBtnEl,
+  getState: () => ({
+    docId: state.docId,
+    currentPage: state.currentPage,
+    renderScale: state.currentRenderScale,
+    pageText: state.currentPageText,
+  }),
+  onAddWord: (payload) => {
+    const result = wordStore.addEntry(payload);
+    if (!result.added && result.reason === 'duplicate') {
+      showBanner('Từ này ở vị trí tương ứng đã được đánh dấu rồi.', 'info');
+      return;
+    }
+    hideBanner();
+    renderWordListForCurrentDoc();
+    renderHighlightsForCurrentPage();
+  },
+  onValidationError: (message) => {
+    showBanner(message, 'info');
+  },
+});
+
 async function renderCurrentPage(expectedLoadId = activeLoadId) {
   const targetDocument = state.pdfDocument;
   if (!targetDocument) {
     return;
   }
+
+  selectionController.hideButton();
+  window.getSelection()?.removeAllRanges();
+  highlightLayer.clear();
+  state.currentPageText = '';
 
   updateToolbar();
   const renderScale = state.zoom * PixelsPerInch.PDF_TO_CSS_UNITS;
@@ -111,8 +193,12 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
       return;
     }
 
+    state.currentRenderScale = renderScale;
+    state.currentPageText = result.pageText;
+
     emptyStateEl.hidden = true;
     pdfPageEl.hidden = false;
+    renderHighlightsForCurrentPage();
 
     if (!result.hasSelectableText) {
       showBanner(
@@ -136,6 +222,7 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
       return;
     }
     pageRenderer.clear();
+    highlightLayer.clear();
     pdfPageEl.hidden = true;
     showBanner('Không thể hiển thị trang PDF này. File có thể bị lỗi.', 'error');
   } finally {
@@ -145,8 +232,11 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
   }
 }
 
-// Hủy các tác vụ đang chạy, xóa sạch canvas/text layer và giải phóng PDF cũ
+// Hủy các tác vụ đang chạy, xóa sạch canvas/text layer/highlight và giải phóng PDF cũ
 async function resetDocument() {
+  selectionController.hideButton();
+  window.getSelection()?.removeAllRanges();
+
   try {
     await cancelActivePdfLoad();
     await pageRenderer.cancel();
@@ -155,6 +245,7 @@ async function resetDocument() {
     console.warn('[PDF] Lỗi khi cancel render/load cũ:', error);
   } finally {
     pageRenderer.clear();
+    highlightLayer.clear();
   }
 
   const docToDestroy = state.pdfDocument;
@@ -169,12 +260,16 @@ async function resetDocument() {
     }
   }
 
+  state.docId = null;
   state.currentPage = 0;
   state.totalPages = 0;
   state.zoom = DEFAULT_ZOOM;
+  state.currentRenderScale = 0;
+  state.currentPageText = '';
   state.isRendering = false;
   pdfPageEl.hidden = true;
   emptyStateEl.hidden = false;
+  renderWordListForCurrentDoc();
   updateToolbar();
 }
 
@@ -200,20 +295,23 @@ fileInput.addEventListener('change', async (event) => {
       return;
     }
 
-    const pdfDocument = await loadPdfFromFile(file, { isStale: isStaleLoad });
-    if (!pdfDocument || isStaleLoad()) {
-      if (pdfDocument) {
-        await destroyPdfDocument(pdfDocument).catch(() => {});
+    const loaded = await loadPdfFromFile(file, { isStale: isStaleLoad });
+    if (!loaded || isStaleLoad()) {
+      if (loaded?.pdfDocument) {
+        await destroyPdfDocument(loaded.pdfDocument).catch(() => {});
       }
       return;
     }
 
+    const { pdfDocument, docId } = loaded;
     console.log('[PDF] Đã load file mới:', file.name, `(${pdfDocument.numPages} trang)`);
     state.pdfDocument = pdfDocument;
+    state.docId = docId;
     state.totalPages = pdfDocument.numPages;
     state.currentPage = 1;
     state.zoom = DEFAULT_ZOOM;
 
+    renderWordListForCurrentDoc();
     await renderCurrentPage(loadId);
     if (!isStaleLoad() && state.pdfDocument === pdfDocument) {
       console.log('[PDF] Đã render xong trang 1 của:', file.name);
@@ -265,4 +363,5 @@ zoomInBtn.addEventListener('click', () => {
   renderCurrentPage();
 });
 
+renderWordListForCurrentDoc();
 updateToolbar();

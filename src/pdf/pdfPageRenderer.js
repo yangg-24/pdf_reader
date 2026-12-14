@@ -1,7 +1,37 @@
 import { AbortException, RenderingCancelledException, TextLayer } from 'pdfjs-dist';
 
+// Ghép văn bản của một trang từ TextContent, giữ dấu xuống dòng (hasEOL) để tách câu gần đúng
+function buildPageText(textContent) {
+  let result = '';
+  for (const item of textContent.items) {
+    if (typeof item.str !== 'string') {
+      continue;
+    }
+    if (item.str.length > 0) {
+      if (
+        result.length > 0 &&
+        !result.endsWith('\n') &&
+        !result.endsWith(' ') &&
+        !item.str.startsWith(' ')
+      ) {
+        result += ' ';
+      }
+      result += item.str;
+    }
+    if (item.hasEOL) {
+      result += '\n';
+    }
+  }
+  return result.normalize('NFC');
+}
+
 // Tạo bộ vẽ trang PDF quản lý đồng bộ cả canvas (HiDPI) lẫn text layer
-export function createPdfPageRenderer({ pageContainer, canvas, textLayerContainer }) {
+export function createPdfPageRenderer({
+  pageContainer,
+  canvas,
+  textLayerContainer,
+  highlightLayerContainer,
+}) {
   const context = canvas.getContext('2d');
   let activeRenderTask = null;
   let activeTextLayer = null;
@@ -51,7 +81,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
     await cancelActiveTasks();
   }
 
-  // Xóa sạch bitmap trên canvas và nội dung text layer cũ để tránh sót ảnh trang trước
+  // Xóa sạch bitmap trên canvas, lớp highlight và text layer cũ để tránh sót trang trước
   function clear() {
     context.clearRect(0, 0, canvas.width, canvas.height);
     canvas.width = 0;
@@ -61,6 +91,9 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
     pageContainer.style.width = '';
     pageContainer.style.height = '';
     pageContainer.style.removeProperty('--total-scale-factor');
+    delete pageContainer.dataset.pageNumber;
+    delete textLayerContainer.dataset.pageNumber;
+    highlightLayerContainer?.replaceChildren();
     textLayerContainer.classList.remove('selecting');
     textLayerContainer.replaceChildren();
   }
@@ -70,12 +103,12 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
     await cancelActiveTasks();
 
     if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-      return { cancelled: true, hasSelectableText: true };
+      return { cancelled: true, hasSelectableText: true, pageText: '' };
     }
 
     const page = await pdfDocument.getPage(pageNumber);
     if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-      return { cancelled: true, hasSelectableText: true };
+      return { cancelled: true, hasSelectableText: true, pageText: '' };
     }
 
     const viewport = page.getViewport({ scale });
@@ -83,7 +116,9 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
     const cssWidth = Math.floor(viewport.width);
     const cssHeight = Math.floor(viewport.height);
 
-    // Đồng bộ kích thước khung trang và biến --total-scale-factor cho CSS của TextLayer
+    // Đồng bộ kích thước khung trang, số trang và biến --total-scale-factor cho CSS của TextLayer
+    pageContainer.dataset.pageNumber = String(pageNumber);
+    textLayerContainer.dataset.pageNumber = String(pageNumber);
     pageContainer.style.width = `${cssWidth}px`;
     pageContainer.style.height = `${cssHeight}px`;
     const totalScaleFactor = viewport.scale * (viewport.userUnit || 1);
@@ -110,7 +145,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
       activeRenderTask = null;
 
       if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-        return { cancelled: true, hasSelectableText: true };
+        return { cancelled: true, hasSelectableText: true, pageText: '' };
       }
 
       // Dựng TextLayer dùng đúng viewport của canvas để vùng bôi đen trùng khít chữ
@@ -126,7 +161,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
       await activeTextLayer.render();
 
       if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-        return { cancelled: true, hasSelectableText: true };
+        return { cancelled: true, hasSelectableText: true, pageText: '' };
       }
 
       const endOfContent = document.createElement('div');
@@ -138,7 +173,16 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
       );
       activeTextLayer = null;
 
-      return { cancelled: false, hasSelectableText };
+      let pageText = '';
+      if (hasSelectableText) {
+        const textContent = await page.getTextContent();
+        if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
+          return { cancelled: true, hasSelectableText: true, pageText: '' };
+        }
+        pageText = buildPageText(textContent);
+      }
+
+      return { cancelled: false, hasSelectableText, pageText };
     } catch (error) {
       if (
         renderId !== currentRenderId ||
@@ -147,7 +191,7 @@ export function createPdfPageRenderer({ pageContainer, canvas, textLayerContaine
         error?.name === 'RenderingCancelledException' ||
         error?.name === 'AbortException'
       ) {
-        return { cancelled: true, hasSelectableText: true };
+        return { cancelled: true, hasSelectableText: true, pageText: '' };
       }
       throw error;
     }

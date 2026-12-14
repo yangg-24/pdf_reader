@@ -19,4 +19,4 @@ Chưa dùng backend, chưa dùng framework.
 - Xong mỗi bước: chỉ tôi cách chạy và cách tự kiểm tra kết quả.
 
 ## Trạng thái hiện tại
-Tuần 1: hiển thị PDF + text layer (cập nhật dòng này mỗi tuần).
+Tuần 2: đánh dấu từ, highlight trên trang và danh sách từ bên cạnh.

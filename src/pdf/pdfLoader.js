@@ -25,7 +25,14 @@ export async function cancelActivePdfLoad() {
   }
 }
 
-// Đọc File từ máy bằng ArrayBuffer và mở tài liệu PDF bằng PDF.js
+// Tính mã băm SHA-256 dạng hex của nội dung file để phân biệt từng tài liệu PDF
+async function computeSha256Hex(arrayBuffer) {
+  const hashBuffer = await crypto.subtle.digest('SHA-256', arrayBuffer);
+  const hashBytes = new Uint8Array(hashBuffer);
+  return Array.from(hashBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Đọc File từ máy bằng ArrayBuffer, tính docId và mở tài liệu PDF bằng PDF.js
 export async function loadPdfFromFile(file, { isStale } = {}) {
   if (!file) {
     throw new Error('Chưa có file nào được chọn.');
@@ -46,6 +53,12 @@ export async function loadPdfFromFile(file, { isStale } = {}) {
     throw new Error('File đã chọn không phải là file PDF hợp lệ.');
   }
 
+  // Phải tính SHA-256 trước khi gọi getDocument vì PDF.js có thể chuyển ArrayBuffer sang Worker
+  const docId = await computeSha256Hex(arrayBuffer);
+  if (isStale?.()) {
+    return null;
+  }
+
   await cancelActivePdfLoad();
   if (isStale?.()) {
     return null;
@@ -63,7 +76,7 @@ export async function loadPdfFromFile(file, { isStale } = {}) {
       return null;
     }
 
-    return pdfDocument;
+    return { pdfDocument, docId };
   } catch (error) {
     if (loadingTask.destroyed || isStale?.()) {
       return null;
