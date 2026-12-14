@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Trình đọc PDF</title>
+  </head>
+  <body>
+    <header class="toolbar">
+      <div class="toolbar-group">
+        <label class="file-picker-btn" for="pdf-file-input">Chọn file PDF</label>
+        <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" hidden />
+        <span id="file-name" class="file-name">Chưa chọn file</span>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="prev-page-btn" type="button" disabled>Trang trước</button>
+        <span id="page-indicator" class="indicator">Trang 0 / 0</span>
+        <button id="next-page-btn" type="button" disabled>Trang sau</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="zoom-out-btn" type="button" aria-label="Thu nhỏ" disabled>−</button>
+        <span id="zoom-indicator" class="indicator">100%</span>
+        <button id="zoom-in-btn" type="button" aria-label="Phóng to" disabled>+</button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="status-banner" role="status" hidden></div>
+
+    <main id="viewer-container" class="viewer-container">
+      <p id="empty-state" class="empty-state">
+        Chọn một file PDF từ máy tính để bắt đầu xem và bôi đen văn bản.
+      </p>
+
+      <div id="pdf-page" class="pdf-page" hidden>
+        <canvas id="pdf-canvas"></canvas>
+        <div id="text-layer" class="textLayer"></div>
+      </div>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
