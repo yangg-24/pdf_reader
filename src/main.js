@@ -5,7 +5,17 @@ import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromFile } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
 import { createWordStore } from './word/store.js';
-import { requestPersistentStorage } from './word/db.js';
+import {
+  addWordsIfMissing,
+  getAllWordIds,
+  getAllWords,
+  requestPersistentStorage,
+} from './word/db.js';
+import {
+  exportBackupToJson,
+  parseAndValidateBackupFile,
+  planBackupMerge,
+} from './word/backup.js';
 import { exportWordsToExcel } from './word/exportExcel.js';
 import { createSelectionController } from './word/selection.js';
 import { createHighlightLayer } from './word/highlights.js';
@@ -38,6 +48,9 @@ const addWordBtnEl = document.getElementById('add-word-btn');
 const wordPanelEl = document.getElementById('word-panel');
 const exportExcelBtn = document.getElementById('export-excel-btn');
 const closeWordPanelBtn = document.getElementById('close-word-panel-btn');
+const backupJsonBtn = document.getElementById('backup-json-btn');
+const restoreJsonBtn = document.getElementById('restore-json-btn');
+const restoreJsonInput = document.getElementById('restore-json-input');
 const wordListEl = document.getElementById('word-list');
 const wordListEmptyEl = document.getElementById('word-list-empty');
 const wordCountEl = document.getElementById('word-count');
@@ -71,6 +84,8 @@ const state = {
   isLoading: false,
   isRendering: false,
   isExporting: false,
+  isBackingUp: false,
+  isRestoring: false,
   persistenceWarning: '',
 };
 
@@ -489,6 +504,94 @@ exportExcelBtn.addEventListener('click', async () => {
     state.isExporting = false;
     exportExcelBtn.disabled = false;
     exportExcelBtn.textContent = 'Xuất Excel';
+  }
+});
+
+backupJsonBtn.addEventListener('click', async () => {
+  if (state.isBackingUp || state.isRestoring) {
+    return;
+  }
+
+  state.isBackingUp = true;
+  backupJsonBtn.disabled = true;
+  backupJsonBtn.textContent = 'Đang sao lưu...';
+
+  try {
+    const allWords = await getAllWords();
+    if (allWords.length === 0) {
+      showBanner('Chưa có từ nào trong dữ liệu để sao lưu.', 'info');
+      return;
+    }
+
+    const result = exportBackupToJson(allWords);
+    hideBanner();
+    showToast(`Đã sao lưu ${result.count} từ`, 1500);
+  } catch (error) {
+    console.error('[Backup] Lỗi khi sao lưu JSON:', error);
+    showBanner(error?.message || 'Không thể sao lưu dữ liệu. Vui lòng thử lại.', 'error');
+  } finally {
+    state.isBackingUp = false;
+    backupJsonBtn.disabled = false;
+    backupJsonBtn.textContent = 'Sao lưu';
+  }
+});
+
+restoreJsonBtn.addEventListener('click', () => {
+  if (state.isBackingUp || state.isRestoring) {
+    return;
+  }
+  restoreJsonInput.click();
+});
+
+restoreJsonInput.addEventListener('change', async (event) => {
+  const file = event.target.files?.[0];
+  restoreJsonInput.value = '';
+  if (!file) {
+    return;
+  }
+
+  state.isRestoring = true;
+  restoreJsonBtn.disabled = true;
+  restoreJsonBtn.textContent = 'Đang kiểm tra...';
+
+  try {
+    const parsedBackup = await parseAndValidateBackupFile(file);
+    const existingIds = await getAllWordIds();
+    const { wordsToAdd, addedCount, skippedCount } = planBackupMerge(
+      parsedBackup.words,
+      existingIds
+    );
+
+    const confirmed = window.confirm(
+      `Sẽ thêm ${addedCount} từ, bỏ qua ${skippedCount} từ đã có. Tiếp tục khôi phục?`
+    );
+    if (!confirmed) {
+      showBanner('Đã hủy thao tác khôi phục dữ liệu.', 'info');
+      return;
+    }
+
+    restoreJsonBtn.textContent = 'Đang khôi phục...';
+    const result = await addWordsIfMissing(wordsToAdd);
+    const totalSkipped = skippedCount + result.skippedCount;
+
+    if (state.docId) {
+      await wordStore.loadDoc(state.docId);
+      renderWordListForCurrentDoc();
+      renderHighlightsForCurrentPage();
+    }
+
+    hideBanner();
+    showBanner(
+      `Khôi phục xong: đã thêm ${result.addedCount} từ, bỏ qua ${totalSkipped} từ đã có.`,
+      'info'
+    );
+  } catch (error) {
+    console.error('[Restore] Lỗi khi khôi phục JSON:', error);
+    showBanner(error?.message || 'Không thể khôi phục từ file đã chọn.', 'error');
+  } finally {
+    state.isRestoring = false;
+    restoreJsonBtn.disabled = false;
+    restoreJsonBtn.textContent = 'Khôi phục';
   }
 });
 

@@ -170,3 +170,96 @@ export async function deleteWord(id) {
     };
   });
 }
+
+// Lấy toàn bộ từ của mọi PDF trong store "words"
+export async function getAllWords() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readonly');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.getAll();
+
+    request.onsuccess = () => {
+      resolve(Array.isArray(request.result) ? request.result : []);
+    };
+
+    request.onerror = () => {
+      reject(request.error ?? new Error('Không thể đọc toàn bộ từ từ IndexedDB.'));
+    };
+
+    transaction.onabort = () => {
+      reject(transaction.error ?? new Error('Giao dịch đọc IndexedDB bị hủy.'));
+    };
+  });
+}
+
+// Lấy danh sách id hiện có trong store "words" để kiểm tra trùng lặp trước khi khôi phục
+export async function getAllWordIds() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readonly');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.getAllKeys();
+
+    request.onsuccess = () => {
+      resolve(Array.isArray(request.result) ? request.result.map(String) : []);
+    };
+
+    request.onerror = () => {
+      reject(request.error ?? new Error('Không thể đọc danh sách khóa từ IndexedDB.'));
+    };
+
+    transaction.onabort = () => {
+      reject(transaction.error ?? new Error('Giao dịch đọc IndexedDB bị hủy.'));
+    };
+  });
+}
+
+// Thêm hàng loạt từ mới vào store "words", tự động bỏ qua các id đã tồn tại (không ghi đè)
+export async function addWordsIfMissing(words) {
+  if (!Array.isArray(words) || words.length === 0) {
+    return { addedCount: 0, skippedCount: 0 };
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const keysRequest = store.getAllKeys();
+
+    let addedCount = 0;
+    let skippedCount = 0;
+
+    keysRequest.onsuccess = () => {
+      const existingIds = new Set(
+        Array.isArray(keysRequest.result) ? keysRequest.result.map(String) : []
+      );
+
+      for (const word of words) {
+        if (!word || typeof word.id !== 'string' || existingIds.has(word.id)) {
+          skippedCount += 1;
+          continue;
+        }
+        existingIds.add(word.id);
+        store.add(word);
+        addedCount += 1;
+      }
+    };
+
+    keysRequest.onerror = () => {
+      reject(keysRequest.error ?? new Error('Không thể kiểm tra dữ liệu hiện có trong IndexedDB.'));
+    };
+
+    transaction.oncomplete = () => {
+      resolve({ addedCount, skippedCount });
+    };
+
+    transaction.onerror = () => {
+      reject(transaction.error ?? new Error('Lỗi giao dịch ghi dữ liệu khôi phục vào IndexedDB.'));
+    };
+
+    transaction.onabort = () => {
+      reject(transaction.error ?? new Error('Giao dịch khôi phục IndexedDB bị hủy.'));
+    };
+  });
+}
