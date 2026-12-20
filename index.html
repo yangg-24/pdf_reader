@@ -56,15 +56,20 @@
       <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
         <div class="word-panel-header">
           <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
-          <button
-            id="close-word-panel-btn"
-            class="word-panel-close-btn"
-            type="button"
-            aria-label="Đóng bảng từ"
-            title="Đóng (W)"
-          >
-            ×
-          </button>
+          <div class="word-panel-header-actions">
+            <button id="export-excel-btn" class="export-excel-btn" type="button">
+              Xuất Excel
+            </button>
+            <button
+              id="close-word-panel-btn"
+              class="word-panel-close-btn"
+              type="button"
+              aria-label="Đóng bảng từ"
+              title="Đóng (W)"
+            >
+              ×
+            </button>
+          </div>
         </div>
         <p id="word-list-empty" class="word-list-empty">
           Bôi đen một từ trong PDF để thêm vào danh sách.

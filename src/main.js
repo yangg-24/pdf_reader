@@ -5,6 +5,8 @@ import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromFile } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
 import { createWordStore } from './word/store.js';
+import { requestPersistentStorage } from './word/db.js';
+import { exportWordsToExcel } from './word/exportExcel.js';
 import { createSelectionController } from './word/selection.js';
 import { createHighlightLayer } from './word/highlights.js';
 import { createWordList } from './word/wordList.js';
@@ -34,6 +36,7 @@ const highlightLayerEl = document.getElementById('highlight-layer');
 const textLayerEl = document.getElementById('text-layer');
 const addWordBtnEl = document.getElementById('add-word-btn');
 const wordPanelEl = document.getElementById('word-panel');
+const exportExcelBtn = document.getElementById('export-excel-btn');
 const closeWordPanelBtn = document.getElementById('close-word-panel-btn');
 const wordListEl = document.getElementById('word-list');
 const wordListEmptyEl = document.getElementById('word-list-empty');
@@ -47,12 +50,18 @@ const pageRenderer = createPdfPageRenderer({
   highlightLayerContainer: highlightLayerEl,
 });
 
-const wordStore = createWordStore();
+const wordStore = createWordStore({
+  onPersistenceError: (message) => {
+    state.persistenceWarning = message;
+    showBanner(message, 'error');
+  },
+});
 const highlightLayer = createHighlightLayer(highlightLayerEl);
 
 const state = {
   pdfDocument: null,
   docId: null,
+  docName: '',
   currentPage: 0,
   totalPages: 0,
   zoom: DEFAULT_ZOOM,
@@ -61,6 +70,8 @@ const state = {
   isWordPanelOpen: false,
   isLoading: false,
   isRendering: false,
+  isExporting: false,
+  persistenceWarning: '',
 };
 
 // Tăng mỗi khi chọn file mới để bỏ qua kết quả async đến trễ của file cũ
@@ -86,6 +97,10 @@ function showBanner(message, type = 'info') {
 }
 
 function hideBanner() {
+  if (state.persistenceWarning) {
+    showBanner(state.persistenceWarning, 'error');
+    return;
+  }
   statusBannerEl.hidden = true;
   statusBannerEl.textContent = '';
 }
@@ -188,8 +203,9 @@ const wordList = createWordList({
       renderCurrentPage();
     }
   },
-  onDeleteEntry: (entry) => {
-    wordStore.removeEntry(entry.id);
+  onUpdateEntry: (id, changes) => wordStore.updateEntry(id, changes),
+  onDeleteEntry: async (entry) => {
+    await wordStore.removeEntry(entry.id);
     renderWordListForCurrentDoc();
     renderHighlightsForCurrentPage();
   },
@@ -206,8 +222,11 @@ const selectionController = createSelectionController({
     renderScale: state.currentRenderScale,
     pageText: state.currentPageText,
   }),
-  onAddWord: (payload) => {
-    const result = wordStore.addEntry(payload);
+  onAddWord: async (payload) => {
+    const result = await wordStore.addEntry({
+      ...payload,
+      docName: state.docName,
+    });
     if (!result.added && result.reason === 'duplicate') {
       showBanner('Từ này ở vị trí tương ứng đã được đánh dấu rồi.', 'info');
       return;
@@ -324,6 +343,7 @@ async function resetDocument() {
   }
 
   state.docId = null;
+  state.docName = '';
   state.currentPage = 0;
   state.totalPages = 0;
   state.zoom = DEFAULT_ZOOM;
@@ -370,9 +390,15 @@ fileInput.addEventListener('change', async (event) => {
     console.log('[PDF] Đã load file mới:', file.name, `(${pdfDocument.numPages} trang)`);
     state.pdfDocument = pdfDocument;
     state.docId = docId;
+    state.docName = file.name.normalize('NFC');
     state.totalPages = pdfDocument.numPages;
     state.currentPage = 1;
     state.zoom = DEFAULT_ZOOM;
+
+    await wordStore.loadDoc(docId);
+    if (isStaleLoad() || state.pdfDocument !== pdfDocument) {
+      return;
+    }
 
     renderWordListForCurrentDoc();
     await renderCurrentPage(loadId);
@@ -434,6 +460,38 @@ closeWordPanelBtn.addEventListener('click', () => {
   setWordPanelOpen(false);
 });
 
+exportExcelBtn.addEventListener('click', async () => {
+  if (state.isExporting) {
+    return;
+  }
+
+  const entries = wordStore.getEntriesByDoc(state.docId);
+  if (!state.docId || entries.length === 0) {
+    showBanner('Chưa có từ nào để xuất', 'info');
+    return;
+  }
+
+  state.isExporting = true;
+  exportExcelBtn.disabled = true;
+  exportExcelBtn.textContent = 'Đang xuất...';
+
+  try {
+    await exportWordsToExcel({
+      entries,
+      docName: state.docName || fileNameEl.textContent,
+    });
+    hideBanner();
+    showToast('Đã xuất Excel', 1500);
+  } catch (error) {
+    console.error('[Excel] Lỗi khi xuất file:', error);
+    showBanner('Không thể xuất file Excel. Vui lòng thử lại.', 'error');
+  } finally {
+    state.isExporting = false;
+    exportExcelBtn.disabled = false;
+    exportExcelBtn.textContent = 'Xuất Excel';
+  }
+});
+
 // Phím tắt W để đóng/mở bảng từ khi con trỏ không nằm trong ô nhập liệu
 window.addEventListener('keydown', (event) => {
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
@@ -452,3 +510,4 @@ wordPanelEl.hidden = !state.isWordPanelOpen;
 toggleWordPanelBtn.setAttribute('aria-expanded', String(state.isWordPanelOpen));
 renderWordListForCurrentDoc();
 updateToolbar();
+void requestPersistentStorage();
