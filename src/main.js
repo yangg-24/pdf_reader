@@ -25,6 +25,7 @@ const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomInBtn = document.getElementById('zoom-in-btn');
 const zoomIndicatorEl = document.getElementById('zoom-indicator');
 const statusBannerEl = document.getElementById('status-banner');
+const toggleWordPanelBtn = document.getElementById('toggle-word-panel-btn');
 const viewerContainerEl = document.getElementById('viewer-container');
 const emptyStateEl = document.getElementById('empty-state');
 const pdfPageEl = document.getElementById('pdf-page');
@@ -32,9 +33,12 @@ const pdfCanvasEl = document.getElementById('pdf-canvas');
 const highlightLayerEl = document.getElementById('highlight-layer');
 const textLayerEl = document.getElementById('text-layer');
 const addWordBtnEl = document.getElementById('add-word-btn');
+const wordPanelEl = document.getElementById('word-panel');
+const closeWordPanelBtn = document.getElementById('close-word-panel-btn');
 const wordListEl = document.getElementById('word-list');
 const wordListEmptyEl = document.getElementById('word-list-empty');
 const wordCountEl = document.getElementById('word-count');
+const toastMessageEl = document.getElementById('toast-message');
 
 const pageRenderer = createPdfPageRenderer({
   pageContainer: pdfPageEl,
@@ -54,12 +58,26 @@ const state = {
   zoom: DEFAULT_ZOOM,
   currentRenderScale: 0,
   currentPageText: '',
+  isWordPanelOpen: false,
   isLoading: false,
   isRendering: false,
 };
 
 // Tăng mỗi khi chọn file mới để bỏ qua kết quả async đến trễ của file cũ
 let activeLoadId = 0;
+let toastTimerId = null;
+
+function showToast(message, durationMs = 1500) {
+  if (toastTimerId !== null) {
+    clearTimeout(toastTimerId);
+  }
+  toastMessageEl.textContent = message;
+  toastMessageEl.hidden = false;
+  toastTimerId = setTimeout(() => {
+    toastMessageEl.hidden = true;
+    toastTimerId = null;
+  }, durationMs);
+}
 
 function showBanner(message, type = 'info') {
   statusBannerEl.textContent = message;
@@ -115,6 +133,46 @@ function renderHighlightsForCurrentPage() {
 function renderWordListForCurrentDoc() {
   const docEntries = wordStore.getEntriesByDoc(state.docId);
   wordList.render(docEntries);
+  toggleWordPanelBtn.textContent = `Bảng từ (${docEntries.length})`;
+}
+
+// Tính chiều rộng khả dụng bên trong khung xem PDF để vẽ lại vừa khít khi đóng/mở bảng từ
+function getAvailableViewerWidth() {
+  const styles = window.getComputedStyle(viewerContainerEl);
+  const paddingLeft = Number.parseFloat(styles.paddingLeft) || 0;
+  const paddingRight = Number.parseFloat(styles.paddingRight) || 0;
+  return Math.max(0, viewerContainerEl.clientWidth - paddingLeft - paddingRight);
+}
+
+// Đổi trạng thái mở/đóng bảng từ (lưu trong bộ nhớ) và vẽ lại trang cho vừa chiều rộng mới
+function setWordPanelOpen(nextOpen) {
+  const isOpen = Boolean(nextOpen);
+  if (state.isWordPanelOpen === isOpen) {
+    return;
+  }
+
+  state.isWordPanelOpen = isOpen;
+  wordPanelEl.hidden = !isOpen;
+  toggleWordPanelBtn.setAttribute('aria-expanded', String(isOpen));
+
+  if (state.pdfDocument) {
+    // Chờ trình duyệt cập nhật layout chiều rộng mới rồi mới render lại canvas, text layer và highlight
+    requestAnimationFrame(() => {
+      if (state.pdfDocument) {
+        renderCurrentPage();
+      }
+    });
+  }
+}
+
+function isEditableTarget(target) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target.isContentEditable) {
+    return true;
+  }
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
 }
 
 const wordList = createWordList({
@@ -157,6 +215,8 @@ const selectionController = createSelectionController({
     hideBanner();
     renderWordListForCurrentDoc();
     renderHighlightsForCurrentPage();
+    // Không tự mở bảng từ; chỉ báo nhẹ "Đã thêm" trong ~1.5 giây
+    showToast('Đã thêm', 1500);
   },
   onValidationError: (message) => {
     showBanner(message, 'info');
@@ -175,14 +235,17 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
   state.currentPageText = '';
 
   updateToolbar();
-  const renderScale = state.zoom * PixelsPerInch.PDF_TO_CSS_UNITS;
   state.isRendering = true;
 
   try {
     const result = await pageRenderer.renderPage(
       targetDocument,
       state.currentPage,
-      renderScale
+      PixelsPerInch.PDF_TO_CSS_UNITS,
+      {
+        zoom: state.zoom,
+        maxWidth: getAvailableViewerWidth(),
+      }
     );
 
     if (
@@ -193,7 +256,7 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
       return;
     }
 
-    state.currentRenderScale = renderScale;
+    state.currentRenderScale = result.renderScale;
     state.currentPageText = result.pageText;
 
     emptyStateEl.hidden = true;
@@ -363,5 +426,29 @@ zoomInBtn.addEventListener('click', () => {
   renderCurrentPage();
 });
 
+toggleWordPanelBtn.addEventListener('click', () => {
+  setWordPanelOpen(!state.isWordPanelOpen);
+});
+
+closeWordPanelBtn.addEventListener('click', () => {
+  setWordPanelOpen(false);
+});
+
+// Phím tắt W để đóng/mở bảng từ khi con trỏ không nằm trong ô nhập liệu
+window.addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) {
+    return;
+  }
+  if (event.key === 'w' || event.key === 'W') {
+    event.preventDefault();
+    setWordPanelOpen(!state.isWordPanelOpen);
+  }
+});
+
+wordPanelEl.hidden = !state.isWordPanelOpen;
+toggleWordPanelBtn.setAttribute('aria-expanded', String(state.isWordPanelOpen));
 renderWordListForCurrentDoc();
 updateToolbar();

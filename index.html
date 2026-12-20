@@ -24,6 +24,18 @@
         <span id="zoom-indicator" class="indicator">100%</span>
         <button id="zoom-in-btn" type="button" aria-label="Phóng to" disabled>+</button>
       </div>
+
+      <div class="toolbar-group">
+        <button
+          id="toggle-word-panel-btn"
+          class="toggle-word-panel-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="word-panel"
+        >
+          Bảng từ (0)
+        </button>
+      </div>
     </header>
 
     <div id="status-banner" class="status-banner" role="status" hidden></div>
@@ -41,9 +53,18 @@
         </div>
       </main>
 
-      <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu">
+      <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
         <div class="word-panel-header">
           <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
+          <button
+            id="close-word-panel-btn"
+            class="word-panel-close-btn"
+            type="button"
+            aria-label="Đóng bảng từ"
+            title="Đóng (W)"
+          >
+            ×
+          </button>
         </div>
         <p id="word-list-empty" class="word-list-empty">
           Bôi đen một từ trong PDF để thêm vào danh sách.
@@ -55,6 +76,8 @@
     <button id="add-word-btn" class="add-word-btn" type="button" hidden>
       Thêm vào bảng
     </button>
+
+    <div id="toast-message" class="toast-message" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="/src/main.js"></script>
   </body>

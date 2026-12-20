@@ -65,6 +65,16 @@ body {
   cursor: not-allowed;
 }
 
+.toolbar button.toggle-word-panel-btn[aria-expanded="true"] {
+  color: #1d4ed8;
+  background-color: #eff6ff;
+  border-color: #3b82f6;
+}
+
+.toolbar button.toggle-word-panel-btn[aria-expanded="true"]:hover:not(:disabled) {
+  background-color: #dbeafe;
+}
+
 .file-name {
   max-width: 220px;
   font-size: 13px;
@@ -174,7 +184,7 @@ body {
   background-color: #1f2937;
 }
 
-/* Bảng danh sách từ bên cạnh trang PDF */
+/* Bảng danh sách từ bên cạnh trang PDF (mặc định ẩn khi tải trang) */
 .word-panel {
   width: 320px;
   flex-shrink: 0;
@@ -185,7 +195,15 @@ body {
   overflow: hidden;
 }
 
+.word-panel[hidden] {
+  display: none;
+}
+
 .word-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 12px 16px;
   border-bottom: 1px solid #e5e7eb;
 }
@@ -195,6 +213,27 @@ body {
   font-size: 15px;
   font-weight: 600;
   color: #111827;
+}
+
+.word-panel-close-btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  color: #4b5563;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.word-panel-close-btn:hover {
+  color: #111827;
+  background-color: #f3f4f6;
+  border-color: #e5e7eb;
 }
 
 .word-list-empty {
@@ -298,4 +337,25 @@ body {
     border-left: none;
     border-top: 1px solid #d1d5db;
   }
+}
+
+/* Thông báo nhỏ nổi tạm thời (ví dụ "Đã thêm") không làm dịch chuyển bố cục trang */
+.toast-message {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background-color: #065f46;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+}
+
+.toast-message[hidden] {
+  display: none;
 }

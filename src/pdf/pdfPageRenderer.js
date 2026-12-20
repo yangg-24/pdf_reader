@@ -98,20 +98,29 @@ export function createPdfPageRenderer({
     textLayerContainer.replaceChildren();
   }
 
-  async function renderPage(pdfDocument, pageNumber, scale) {
+  async function renderPage(pdfDocument, pageNumber, baseScale, { zoom = 1, maxWidth = 0 } = {}) {
     const renderId = ++currentRenderId;
     await cancelActiveTasks();
 
     if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-      return { cancelled: true, hasSelectableText: true, pageText: '' };
+      return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
     }
 
     const page = await pdfDocument.getPage(pageNumber);
     if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-      return { cancelled: true, hasSelectableText: true, pageText: '' };
+      return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
     }
 
-    const viewport = page.getViewport({ scale });
+    // Nếu vùng xem hẹp hơn kích thước 100%, tự co scale cơ sở cho vừa chiều rộng mới
+    const unscaledViewport = page.getViewport({ scale: 1 });
+    let effectiveBaseScale = baseScale;
+    if (maxWidth > 0 && unscaledViewport.width > 0) {
+      const fitWidthScale = Math.max(0.2, maxWidth / unscaledViewport.width);
+      effectiveBaseScale = Math.min(baseScale, fitWidthScale);
+    }
+    const renderScale = effectiveBaseScale * zoom;
+
+    const viewport = page.getViewport({ scale: renderScale });
     const outputScale = window.devicePixelRatio || 1;
     const cssWidth = Math.floor(viewport.width);
     const cssHeight = Math.floor(viewport.height);
@@ -145,7 +154,7 @@ export function createPdfPageRenderer({
       activeRenderTask = null;
 
       if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-        return { cancelled: true, hasSelectableText: true, pageText: '' };
+        return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
       }
 
       // Dựng TextLayer dùng đúng viewport của canvas để vùng bôi đen trùng khít chữ
@@ -161,7 +170,7 @@ export function createPdfPageRenderer({
       await activeTextLayer.render();
 
       if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-        return { cancelled: true, hasSelectableText: true, pageText: '' };
+        return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
       }
 
       const endOfContent = document.createElement('div');
@@ -177,12 +186,12 @@ export function createPdfPageRenderer({
       if (hasSelectableText) {
         const textContent = await page.getTextContent();
         if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
-          return { cancelled: true, hasSelectableText: true, pageText: '' };
+          return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
         }
         pageText = buildPageText(textContent);
       }
 
-      return { cancelled: false, hasSelectableText, pageText };
+      return { cancelled: false, hasSelectableText, pageText, renderScale };
     } catch (error) {
       if (
         renderId !== currentRenderId ||
@@ -191,7 +200,7 @@ export function createPdfPageRenderer({
         error?.name === 'RenderingCancelledException' ||
         error?.name === 'AbortException'
       ) {
-        return { cancelled: true, hasSelectableText: true, pageText: '' };
+        return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
       }
       throw error;
     }
