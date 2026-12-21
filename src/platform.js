@@ -1,0 +1,139 @@
+import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+
+function sanitizeFileName(fileName) {
+  const cleaned = String(fileName ?? '')
+    .normalize('NFC')
+    .trim()
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_');
+  return cleaned || 'export-file';
+}
+
+function triggerBrowserDownload(blob, fileName) {
+  const objectUrl = URL.createObjectURL(blob);
+  const linkEl = document.createElement('a');
+  linkEl.href = objectUrl;
+  linkEl.download = fileName;
+  linkEl.hidden = true;
+
+  document.body.append(linkEl);
+  linkEl.click();
+  linkEl.remove();
+
+  setTimeout(() => {
+    URL.revokeObjectURL(objectUrl);
+  }, 1000);
+}
+
+// Chuyển Blob (nhị phân hoặc văn bản) sang chuỗi Base64 thuần để ghi qua Capacitor Filesystem
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const commaIndex = result.indexOf(',');
+      if (commaIndex === -1) {
+        reject(new Error('Không thể chuyển đổi dữ liệu file sang Base64.'));
+        return;
+      }
+      resolve(result.slice(commaIndex + 1));
+    };
+    reader.onerror = () => {
+      reject(new Error('Không thể đọc dữ liệu file để lưu.'));
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+function isShareCancelledError(error) {
+  const message = String(error?.message ?? error ?? '').toLowerCase();
+  return message.includes('cancel');
+}
+
+/**
+ * Lưu hoặc chia sẻ file theo nền tảng:
+ * - Web: tải xuống qua Blob + thẻ <a>.
+ * - Android native: ghi vào thư mục tạm (Cache) rồi mở bảng Chia sẻ hệ thống.
+ * Trả về true nếu hoàn tất, false nếu người dùng hủy bảng chia sẻ.
+ */
+export async function saveFile(blob, fileName, mimeType) {
+  const safeFileName = sanitizeFileName(fileName);
+  const resolvedMime = mimeType || blob?.type || 'application/octet-stream';
+  const outputBlob =
+    blob instanceof Blob
+      ? blob.type === resolvedMime
+        ? blob
+        : new Blob([blob], { type: resolvedMime })
+      : new Blob([blob], { type: resolvedMime });
+
+  if (!Capacitor.isNativePlatform()) {
+    try {
+      triggerBrowserDownload(outputBlob, safeFileName);
+      return true;
+    } catch (error) {
+      throw new Error('Không thể tải file xuống trên trình duyệt.', { cause: error });
+    }
+  }
+
+  let fileUri = '';
+  try {
+    const base64Data = await blobToBase64(outputBlob);
+    const writeResult = await Filesystem.writeFile({
+      path: safeFileName,
+      data: base64Data,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    fileUri =
+      writeResult?.uri ||
+      (await Filesystem.getUri({ directory: Directory.Cache, path: safeFileName })).uri;
+  } catch (error) {
+    throw new Error('Không thể ghi file tạm trên thiết bị. Vui lòng thử lại.', { cause: error });
+  }
+
+  if (!fileUri) {
+    throw new Error('Không thể lấy đường dẫn file tạm để chia sẻ.');
+  }
+
+  try {
+    await Share.share({
+      title: safeFileName,
+      files: [fileUri],
+      dialogTitle: 'Lưu hoặc chia sẻ file',
+    });
+    return true;
+  } catch (error) {
+    if (isShareCancelledError(error)) {
+      return false;
+    }
+    throw new Error('Không thể mở màn hình chia sẻ file trên thiết bị. Vui lòng thử lại.', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * Lắng nghe nút Back phần cứng/cử chỉ trên Android:
+ * - Nếu bảng từ đang mở: đóng bảng từ.
+ * - Nếu không: quay lại lịch sử (nếu có) hoặc thoát ứng dụng như bình thường.
+ */
+export function registerAndroidBackButton({ isWordPanelOpen, closeWordPanel }) {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return null;
+  }
+
+  return App.addListener('backButton', ({ canGoBack }) => {
+    if (isWordPanelOpen?.()) {
+      closeWordPanel?.();
+      return;
+    }
+
+    if (canGoBack) {
+      window.history.back();
+    } else {
+      void App.exitApp();
+    }
+  });
+}

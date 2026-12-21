@@ -17,6 +17,7 @@ import {
   planBackupMerge,
 } from './word/backup.js';
 import { exportWordsToExcel } from './word/exportExcel.js';
+import { registerAndroidBackButton } from './platform.js';
 import { createSelectionController } from './word/selection.js';
 import { createHighlightLayer } from './word/highlights.js';
 import { createWordList } from './word/wordList.js';
@@ -92,6 +93,8 @@ const state = {
 // Tăng mỗi khi chọn file mới để bỏ qua kết quả async đến trễ của file cũ
 let activeLoadId = 0;
 let toastTimerId = null;
+let lastViewerWidth = 0;
+let orientationRedrawTimerId = null;
 
 function showToast(message, durationMs = 1500) {
   if (toastTimerId !== null) {
@@ -267,6 +270,7 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
   window.getSelection()?.removeAllRanges();
   highlightLayer.clear();
   state.currentPageText = '';
+  lastViewerWidth = getAvailableViewerWidth();
 
   updateToolbar();
   state.isRendering = true;
@@ -491,15 +495,19 @@ exportExcelBtn.addEventListener('click', async () => {
   exportExcelBtn.textContent = 'Đang xuất...';
 
   try {
-    await exportWordsToExcel({
+    const result = await exportWordsToExcel({
       entries,
       docName: state.docName || fileNameEl.textContent,
     });
     hideBanner();
-    showToast('Đã xuất Excel', 1500);
+    if (result?.saved === false) {
+      showBanner('Đã hủy chia sẻ file Excel.', 'info');
+    } else {
+      showToast('Đã xuất Excel', 1500);
+    }
   } catch (error) {
     console.error('[Excel] Lỗi khi xuất file:', error);
-    showBanner('Không thể xuất file Excel. Vui lòng thử lại.', 'error');
+    showBanner(error?.message || 'Không thể xuất file Excel. Vui lòng thử lại.', 'error');
   } finally {
     state.isExporting = false;
     exportExcelBtn.disabled = false;
@@ -523,9 +531,13 @@ backupJsonBtn.addEventListener('click', async () => {
       return;
     }
 
-    const result = exportBackupToJson(allWords);
+    const result = await exportBackupToJson(allWords);
     hideBanner();
-    showToast(`Đã sao lưu ${result.count} từ`, 1500);
+    if (result?.saved === false) {
+      showBanner('Đã hủy chia sẻ file sao lưu.', 'info');
+    } else {
+      showToast(`Đã sao lưu ${result.count} từ`, 1500);
+    }
   } catch (error) {
     console.error('[Backup] Lỗi khi sao lưu JSON:', error);
     showBanner(error?.message || 'Không thể sao lưu dữ liệu. Vui lòng thử lại.', 'error');
@@ -609,8 +621,51 @@ window.addEventListener('keydown', (event) => {
   }
 });
 
+// Vẽ lại trang PDF khi xoay ngang/dọc hoặc thay đổi chiều rộng khung xem (bỏ qua khi chỉ bật bàn phím ảo)
+function scheduleOrientationRedraw({ force = false } = {}) {
+  if (!state.pdfDocument) {
+    return;
+  }
+
+  if (orientationRedrawTimerId !== null) {
+    clearTimeout(orientationRedrawTimerId);
+  }
+
+  orientationRedrawTimerId = setTimeout(() => {
+    orientationRedrawTimerId = null;
+    if (!state.pdfDocument) {
+      return;
+    }
+
+    const nextWidth = getAvailableViewerWidth();
+    if (!force && Math.abs(nextWidth - lastViewerWidth) <= 1) {
+      return;
+    }
+
+    requestAnimationFrame(() => {
+      if (state.pdfDocument) {
+        renderCurrentPage();
+      }
+    });
+  }, 150);
+}
+
+window.addEventListener('orientationchange', () => {
+  scheduleOrientationRedraw({ force: true });
+});
+window.screen?.orientation?.addEventListener?.('change', () => {
+  scheduleOrientationRedraw({ force: true });
+});
+window.addEventListener('resize', () => {
+  scheduleOrientationRedraw({ force: false });
+});
+
 wordPanelEl.hidden = !state.isWordPanelOpen;
 toggleWordPanelBtn.setAttribute('aria-expanded', String(state.isWordPanelOpen));
 renderWordListForCurrentDoc();
 updateToolbar();
 void requestPersistentStorage();
+void registerAndroidBackButton({
+  isWordPanelOpen: () => state.isWordPanelOpen,
+  closeWordPanel: () => setWordPanelOpen(false),
+});
