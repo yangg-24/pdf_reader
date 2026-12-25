@@ -24,7 +24,7 @@ Tuần hiện tại: 6
       render cũ và destroy tài liệu cũ.
 - [x] cmaps và standard_fonts của pdfjs-dist đặt trong public/, cấu hình cMapUrl, cMapPacked,
       standardFontDataUrl.
-- [ ] Nút Back: đóng bảng/hộp thoại, rồi về thư viện, rồi thoát app.
+- [x] Nút Back: đóng bảng/hộp thoại, rồi về thư viện, rồi thoát app.
 Đạt khi: tắt hẳn app, mở lại vẫn còn sách và đúng trang; chạy được ở chế độ máy bay.
 
 ## Tuần 7: cảm ứng

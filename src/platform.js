@@ -129,24 +129,39 @@ export function registerAppPauseListener(onPause) {
 
 /**
  * Lắng nghe nút Back phần cứng/cử chỉ trên Android:
+ * - Nếu hộp thoại đang mở: đóng hộp thoại.
  * - Nếu bảng từ đang mở: đóng bảng từ.
- * - Nếu không: quay lại lịch sử (nếu có) hoặc thoát ứng dụng như bình thường.
+ * - Nếu đang đọc sách: về màn hình Thư viện.
+ * - Nếu đang ở Thư viện: thoát ứng dụng qua exitApp().
  */
-export function registerAndroidBackButton({ isWordPanelOpen, closeWordPanel }) {
+export function registerAndroidBackButton({
+  isDialogOpen,
+  closeDialog,
+  isWordPanelOpen,
+  closeWordPanel,
+  isReaderOpen,
+  goToLibrary,
+}) {
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
     return null;
   }
 
-  return App.addListener('backButton', ({ canGoBack }) => {
+  return App.addListener('backButton', () => {
+    if (isDialogOpen?.()) {
+      closeDialog?.();
+      return;
+    }
+
     if (isWordPanelOpen?.()) {
       closeWordPanel?.();
       return;
     }
 
-    if (canGoBack) {
-      window.history.back();
-    } else {
-      void App.exitApp();
+    if (isReaderOpen?.()) {
+      void goToLibrary?.();
+      return;
     }
+
+    void App.exitApp();
   });
 }

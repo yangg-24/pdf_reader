@@ -928,6 +928,10 @@ showLibraryScreen();
 void refreshLibrary();
 void requestPersistentStorage();
 void registerAndroidBackButton({
+  isDialogOpen: () => libraryView.isDeleteDialogOpen(),
+  closeDialog: () => libraryView.closeDeleteDialog(),
   isWordPanelOpen: () => state.isWordPanelOpen,
   closeWordPanel: () => setWordPanelOpen(false),
+  isReaderOpen: () => state.screen === 'reader',
+  goToLibrary: () => returnToLibrary(),
 });
