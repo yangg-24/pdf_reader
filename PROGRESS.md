@@ -18,9 +18,9 @@ Tuần hiện tại: 6
       store trong cùng một transaction, chuẩn bị xong dữ liệu rồi mới mở transaction.
 - [x] Thêm nhiều PDF một lúc. Đưa bản sao dữ liệu cho PDF.js (ArrayBuffer có thể bị chuyển
       sang worker). Báo lỗi file hỏng, có mật khẩu, trùng, hết dung lượng.
-- [ ] Màn hình thư viện: lưới bìa sách, "Tiếp tục đọc", xóa sách (hỏi giữ hay xóa các từ),
+- [x] Màn hình thư viện: lưới bìa sách, "Tiếp tục đọc", xóa sách (hỏi giữ hay xóa các từ),
       dung lượng đã dùng.
-- [ ] Mở đúng trang và zoom đã lưu; lưu ngay khi app rời nền. Trước khi mở cuốn khác phải hủy
+- [x] Mở đúng trang và zoom đã lưu; lưu ngay khi app rời nền. Trước khi mở cuốn khác phải hủy
       render cũ và destroy tài liệu cũ.
 - [ ] cmaps và standard_fonts của pdfjs-dist đặt trong public/, cấu hình cMapUrl, cMapPacked,
       standardFontDataUrl.

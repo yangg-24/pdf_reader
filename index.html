@@ -9,92 +9,152 @@
     <title>Trình đọc PDF</title>
   </head>
   <body>
-    <header class="toolbar">
-      <div class="toolbar-group">
-        <label class="file-picker-btn" for="pdf-file-input">Chọn file PDF</label>
-        <input id="pdf-file-input" type="file" accept="application/pdf,.pdf" hidden />
-        <span id="file-name" class="file-name">Chưa chọn file</span>
-      </div>
-
-      <div class="toolbar-group">
-        <button id="prev-page-btn" type="button" disabled>Trang trước</button>
-        <span id="page-indicator" class="indicator">Trang 0 / 0</span>
-        <button id="next-page-btn" type="button" disabled>Trang sau</button>
-      </div>
-
-      <div class="toolbar-group">
-        <button id="zoom-out-btn" type="button" aria-label="Thu nhỏ" disabled>−</button>
-        <span id="zoom-indicator" class="indicator">100%</span>
-        <button id="zoom-in-btn" type="button" aria-label="Phóng to" disabled>+</button>
-      </div>
-
-      <div class="toolbar-group">
-        <button
-          id="toggle-word-panel-btn"
-          class="toggle-word-panel-btn"
-          type="button"
-          aria-expanded="false"
-          aria-controls="word-panel"
-        >
-          Bảng từ (0)
-        </button>
-      </div>
-    </header>
-
-    <div id="status-banner" class="status-banner" role="status" hidden></div>
-
-    <div class="workspace">
-      <main id="viewer-container" class="viewer-container">
-        <p id="empty-state" class="empty-state">
-          Chọn một file PDF từ máy tính để bắt đầu xem và bôi đen văn bản.
-        </p>
-
-        <div id="pdf-page" class="pdf-page" hidden>
-          <canvas id="pdf-canvas"></canvas>
-          <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
-          <div id="text-layer" class="textLayer"></div>
+    <section id="library-screen" class="library-screen" aria-label="Thư viện sách">
+      <header class="library-header">
+        <div class="library-header-title-group">
+          <h1 class="library-title">Thư viện sách</h1>
+          <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
         </div>
-      </main>
+        <div class="library-header-actions">
+          <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
+            Thêm sách
+          </label>
+          <input id="library-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+        </div>
+      </header>
 
-      <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
-        <div class="word-panel-header">
-          <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
-          <div class="word-panel-header-actions">
-            <button id="export-excel-btn" class="export-excel-btn" type="button">
-              Xuất Excel
-            </button>
-            <button
-              id="close-word-panel-btn"
-              class="word-panel-close-btn"
-              type="button"
-              aria-label="Đóng bảng từ"
-              title="Đóng (W)"
-            >
-              ×
-            </button>
+      <div id="library-status-banner" class="status-banner" role="status" hidden></div>
+
+      <div class="library-content">
+        <section id="continue-reading-section" class="continue-reading-section" hidden>
+          <h2 class="library-section-title">Tiếp tục đọc</h2>
+          <div id="continue-reading-slot"></div>
+        </section>
+
+        <section class="library-all-section">
+          <h2 class="library-section-title">Tất cả sách</h2>
+          <p id="library-empty" class="library-empty" hidden>
+            Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
+          </p>
+          <div id="library-grid" class="library-grid"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="reader-screen" class="reader-screen" aria-label="Đọc sách" hidden>
+      <header class="toolbar">
+        <div class="toolbar-group">
+          <button id="back-to-library-btn" class="back-to-library-btn" type="button">
+            ← Thư viện
+          </button>
+          <span id="file-name" class="file-name">Chưa chọn file</span>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="prev-page-btn" type="button" disabled>Trang trước</button>
+          <span id="page-indicator" class="indicator">Trang 0 / 0</span>
+          <button id="next-page-btn" type="button" disabled>Trang sau</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button id="zoom-out-btn" type="button" aria-label="Thu nhỏ" disabled>−</button>
+          <span id="zoom-indicator" class="indicator">100%</span>
+          <button id="zoom-in-btn" type="button" aria-label="Phóng to" disabled>+</button>
+        </div>
+
+        <div class="toolbar-group">
+          <button
+            id="toggle-word-panel-btn"
+            class="toggle-word-panel-btn"
+            type="button"
+            aria-expanded="false"
+            aria-controls="word-panel"
+          >
+            Bảng từ (0)
+          </button>
+        </div>
+      </header>
+
+      <div id="status-banner" class="status-banner" role="status" hidden></div>
+
+      <div class="workspace">
+        <main id="viewer-container" class="viewer-container">
+          <p id="empty-state" class="empty-state">
+            Đang chuẩn bị trang sách...
+          </p>
+
+          <div id="pdf-page" class="pdf-page" hidden>
+            <canvas id="pdf-canvas"></canvas>
+            <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
+            <div id="text-layer" class="textLayer"></div>
           </div>
-        </div>
-        <div class="word-panel-tools">
-          <div class="word-panel-backup-actions">
-            <button id="backup-json-btn" class="word-panel-secondary-btn" type="button">
-              Sao lưu
-            </button>
-            <button id="restore-json-btn" class="word-panel-secondary-btn" type="button">
-              Khôi phục
-            </button>
-            <input id="restore-json-input" type="file" accept=".json,application/json" hidden />
+        </main>
+
+        <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
+          <div class="word-panel-header">
+            <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
+            <div class="word-panel-header-actions">
+              <button id="export-excel-btn" class="export-excel-btn" type="button">
+                Xuất Excel
+              </button>
+              <button
+                id="close-word-panel-btn"
+                class="word-panel-close-btn"
+                type="button"
+                aria-label="Đóng bảng từ"
+                title="Đóng (W)"
+              >
+                ×
+              </button>
+            </div>
           </div>
+          <div class="word-panel-tools">
+            <div class="word-panel-backup-actions">
+              <button id="backup-json-btn" class="word-panel-secondary-btn" type="button">
+                Sao lưu
+              </button>
+              <button id="restore-json-btn" class="word-panel-secondary-btn" type="button">
+                Khôi phục
+              </button>
+              <input id="restore-json-input" type="file" accept=".json,application/json" hidden />
+            </div>
+          </div>
+          <p id="word-list-empty" class="word-list-empty">
+            Bôi đen một từ trong PDF để thêm vào danh sách.
+          </p>
+          <ul id="word-list" class="word-list"></ul>
+        </aside>
+      </div>
+
+      <button id="add-word-btn" class="add-word-btn" type="button" hidden>
+        Thêm vào bảng
+      </button>
+    </section>
+
+    <div
+      id="delete-book-dialog"
+      class="dialog-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="delete-book-title"
+      hidden
+    >
+      <div class="dialog-box">
+        <h2 id="delete-book-title" class="dialog-title">Xóa sách</h2>
+        <p id="delete-book-message" class="dialog-message"></p>
+        <div class="dialog-actions">
+          <button id="delete-book-keep-words-btn" class="dialog-btn dialog-btn--secondary" type="button">
+            Chỉ xóa sách (giữ các từ)
+          </button>
+          <button id="delete-book-with-words-btn" class="dialog-btn dialog-btn--danger" type="button">
+            Xóa sách và các từ
+          </button>
+          <button id="delete-book-cancel-btn" class="dialog-btn dialog-btn--cancel" type="button">
+            Hủy
+          </button>
         </div>
-        <p id="word-list-empty" class="word-list-empty">
-          Bôi đen một từ trong PDF để thêm vào danh sách.
-        </p>
-        <ul id="word-list" class="word-list"></ul>
-      </aside>
+      </div>
     </div>
-
-    <button id="add-word-btn" class="add-word-btn" type="button" hidden>
-      Thêm vào bảng
-    </button>
 
     <div id="toast-message" class="toast-message" role="status" aria-live="polite" hidden></div>
 

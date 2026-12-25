@@ -115,6 +115,19 @@ export async function saveFile(blob, fileName, mimeType) {
 }
 
 /**
+ * Lắng nghe sự kiện app rời nền trên Capacitor (Android/iOS) để lưu ngay vị trí đang đọc.
+ */
+export function registerAppPauseListener(onPause) {
+  if (!Capacitor.isNativePlatform()) {
+    return null;
+  }
+
+  return App.addListener('pause', () => {
+    void onPause?.();
+  });
+}
+
+/**
  * Lắng nghe nút Back phần cứng/cử chỉ trên Android:
  * - Nếu bảng từ đang mở: đóng bảng từ.
  * - Nếu không: quay lại lịch sử (nếu có) hoặc thoát ứng dụng như bình thường.
