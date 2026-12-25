@@ -136,15 +136,16 @@ body {
   flex: 1;
   min-width: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   align-items: flex-start;
   padding: 24px 16px;
   overflow: auto;
   overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
 }
 
 .empty-state {
-  margin: 48px 0;
+  margin: 48px auto;
   font-size: 15px;
   color: #6b7280;
   text-align: center;
@@ -156,6 +157,8 @@ body {
   --scale-round-y: 1px;
   position: relative;
   flex-shrink: 0;
+  margin: 0 auto;
+  transform-origin: 0 0;
   background-color: #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }

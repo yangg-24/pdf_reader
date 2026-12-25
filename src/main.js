@@ -4,6 +4,7 @@ import { AbortException, PixelsPerInch, RenderingCancelledException } from 'pdfj
 import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromBlob } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
+import { createPinchZoomController } from './pdf/pinchZoom.js';
 import { createWordStore } from './word/store.js';
 import {
   addWordsIfMissing,
@@ -297,14 +298,41 @@ const selectionController = createSelectionController({
   },
 });
 
-async function renderCurrentPage(expectedLoadId = activeLoadId) {
+const pinchZoomController = createPinchZoomController({
+  viewerContainerEl,
+  pageContainerEl: pdfPageEl,
+  minZoom: MIN_ZOOM,
+  maxZoom: MAX_ZOOM,
+  canPinch: () => Boolean(state.pdfDocument && !pdfPageEl.hidden),
+  getZoom: () => state.zoom,
+  onPinchStart: () => {
+    selectionController.hideButton();
+  },
+  onPinchMove: (previewZoom) => {
+    zoomIndicatorEl.textContent = `${Math.round(previewZoom * 100)}%`;
+  },
+  onPinchEnd: ({ startZoom, finalZoom, anchor }) => {
+    if (Math.abs(finalZoom - startZoom) < 0.005) {
+      updateToolbar();
+      return;
+    }
+    state.zoom = finalZoom;
+    scheduleSaveReadingProgress();
+    void renderCurrentPage(activeLoadId, { zoomAnchor: anchor });
+  },
+});
+
+async function renderCurrentPage(expectedLoadId = activeLoadId, { zoomAnchor = null } = {}) {
   const targetDocument = state.pdfDocument;
   if (!targetDocument) {
     return;
   }
 
+  pinchZoomController?.cancelPinch();
   selectionController.hideButton();
-  window.getSelection()?.removeAllRanges();
+  if (!isEditableTarget(document.activeElement)) {
+    window.getSelection()?.removeAllRanges();
+  }
   highlightLayer.clear();
   state.currentPageText = '';
   lastViewerWidth = getAvailableViewerWidth();
@@ -336,6 +364,19 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
 
     emptyStateEl.hidden = true;
     pdfPageEl.hidden = false;
+
+    // Sau khi vẽ lại kích thước mới từ pinch-to-zoom, cuộn để giữ điểm giữa hai ngón tại chỗ
+    if (zoomAnchor) {
+      const pageRect = pdfPageEl.getBoundingClientRect();
+      const containerRect = viewerContainerEl.getBoundingClientRect();
+      const currentMidX = pageRect.left + zoomAnchor.relX * pageRect.width;
+      const currentMidY = pageRect.top + zoomAnchor.relY * pageRect.height;
+      const desiredMidX = containerRect.left + zoomAnchor.targetViewerX;
+      const desiredMidY = containerRect.top + zoomAnchor.targetViewerY;
+      viewerContainerEl.scrollLeft += currentMidX - desiredMidX;
+      viewerContainerEl.scrollTop += currentMidY - desiredMidY;
+    }
+
     renderHighlightsForCurrentPage();
 
     if (!result.hasSelectableText) {
@@ -372,6 +413,7 @@ async function renderCurrentPage(expectedLoadId = activeLoadId) {
 
 // Hủy các tác vụ đang chạy, xóa sạch canvas/text layer/highlight và giải phóng PDF cũ
 async function resetDocument() {
+  pinchZoomController?.cancelPinch();
   selectionController.hideButton();
   window.getSelection()?.removeAllRanges();
 
