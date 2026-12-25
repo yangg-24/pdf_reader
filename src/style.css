@@ -183,10 +183,21 @@ body {
   z-index: 2;
 }
 
-/* Nút nổi xuất hiện ngay cạnh vùng chọn chữ */
-.add-word-btn {
+/* Nút nổi xuất hiện ngay cạnh vùng chọn chữ (dùng chuột) */
+.add-word-bar {
   position: fixed;
   z-index: 50;
+}
+
+.add-word-bar[hidden] {
+  display: none;
+}
+
+.add-word-preview {
+  display: none;
+}
+
+.add-word-btn {
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 600;
@@ -196,6 +207,7 @@ body {
   border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .add-word-btn:hover {
@@ -488,6 +500,47 @@ body {
   .word-panel-secondary-btn,
   .word-delete-btn {
     min-height: 36px;
+  }
+
+  /* Thanh cố định ở đáy màn hình trên thiết bị cảm ứng để tránh thanh công cụ hệ thống che nút */
+  .add-word-bar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 55;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 8px calc(12px + env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+    background-color: #ffffff;
+    border-top: 1px solid #d1d5db;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.14);
+  }
+
+  .add-word-preview {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #111827;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .add-word-btn {
+    flex-shrink: 0;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-size: 15px;
+    box-shadow: none;
   }
 }
 

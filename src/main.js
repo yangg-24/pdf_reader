@@ -70,6 +70,8 @@ const pdfPageEl = document.getElementById('pdf-page');
 const pdfCanvasEl = document.getElementById('pdf-canvas');
 const highlightLayerEl = document.getElementById('highlight-layer');
 const textLayerEl = document.getElementById('text-layer');
+const addWordBarEl = document.getElementById('add-word-bar');
+const addWordPreviewEl = document.getElementById('add-word-preview');
 const addWordBtnEl = document.getElementById('add-word-btn');
 const wordPanelEl = document.getElementById('word-panel');
 const exportExcelBtn = document.getElementById('export-excel-btn');
@@ -266,6 +268,8 @@ const selectionController = createSelectionController({
   viewerContainerEl,
   pageContainerEl: pdfPageEl,
   textLayerEl,
+  addBarEl: addWordBarEl,
+  addPreviewEl: addWordPreviewEl,
   addButtonEl: addWordBtnEl,
   getState: () => ({
     docId: state.docId,

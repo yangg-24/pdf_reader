@@ -2,6 +2,7 @@ const MAX_SELECTION_LENGTH = 100;
 const MIN_RECT_SIZE = 0.5;
 const BUTTON_GAP = 8;
 const VIEWPORT_PADDING = 8;
+const SELECTION_SETTLE_MS = 300;
 const SENTENCE_END_CHARS = new Set(['.', '!', '?']);
 
 // Trích câu chứa từ đã chọn từ văn bản của trang hiện tại.
@@ -49,49 +50,98 @@ function getPageNumberFromNode(node) {
   return element?.closest('[data-page-number]')?.dataset?.pageNumber ?? null;
 }
 
-// Quản lý vùng bôi đen trong text layer, kiểm tra hợp lệ và hiển thị nút nổi "Thêm vào bảng"
+function isEditableElement(element) {
+  if (!(element instanceof HTMLElement)) {
+    return false;
+  }
+  if (element.isContentEditable) {
+    return true;
+  }
+  return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT';
+}
+
+// Quản lý vùng bôi đen trong text layer, kiểm tra hợp lệ và hiển thị nút/thanh "Thêm vào bảng"
 export function createSelectionController({
   viewerContainerEl,
   pageContainerEl,
   textLayerEl,
+  addBarEl,
+  addPreviewEl,
   addButtonEl,
   getState,
   onAddWord,
   onValidationError,
 }) {
-  let rafId = null;
+  const coarsePointerQuery = window.matchMedia?.('(pointer: coarse)') ?? null;
+  let settleTimerId = null;
+  let savedSelection = null;
+  let lastErrorSignature = '';
+  let isPressingAdd = false;
+  let pressResetTimerId = null;
 
-  function hideButton() {
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-      rafId = null;
-    }
-    addButtonEl.hidden = true;
+  function isCoarsePointer() {
+    return Boolean(coarsePointerQuery?.matches);
   }
 
-  function positionButton(boundingRect) {
-    addButtonEl.hidden = false;
+  function clearSettleTimer() {
+    if (settleTimerId !== null) {
+      clearTimeout(settleTimerId);
+      settleTimerId = null;
+    }
+  }
 
-    const buttonWidth = addButtonEl.offsetWidth;
-    const buttonHeight = addButtonEl.offsetHeight;
+  function clearPressGuard() {
+    isPressingAdd = false;
+    if (pressResetTimerId !== null) {
+      clearTimeout(pressResetTimerId);
+      pressResetTimerId = null;
+    }
+  }
+
+  function hideButton() {
+    clearSettleTimer();
+    savedSelection = null;
+    addBarEl.hidden = true;
+    addBarEl.style.top = '';
+    addBarEl.style.left = '';
+    if (addPreviewEl) {
+      addPreviewEl.textContent = '';
+    }
+  }
+
+  function positionButton(boundingRect, selectedText) {
+    if (addPreviewEl) {
+      addPreviewEl.textContent = selectedText;
+    }
+    addBarEl.hidden = false;
+
+    // Trên màn cảm ứng dùng thanh cố định ở đáy màn hình qua CSS, không đặt tọa độ nổi
+    if (isCoarsePointer()) {
+      addBarEl.style.top = '';
+      addBarEl.style.left = '';
+      return;
+    }
+
+    const barWidth = addBarEl.offsetWidth;
+    const barHeight = addBarEl.offsetHeight;
 
     // Ưu tiên đặt nút phía trên vùng chọn; nếu sát mép trên thì đặt xuống dưới
-    let top = boundingRect.top - buttonHeight - BUTTON_GAP;
+    let top = boundingRect.top - barHeight - BUTTON_GAP;
     if (top < VIEWPORT_PADDING) {
       top = boundingRect.bottom + BUTTON_GAP;
     }
-    top = Math.min(top, window.innerHeight - buttonHeight - VIEWPORT_PADDING);
+    top = Math.min(top, window.innerHeight - barHeight - VIEWPORT_PADDING);
     top = Math.max(VIEWPORT_PADDING, top);
 
-    const maxLeft = Math.max(VIEWPORT_PADDING, window.innerWidth - buttonWidth - VIEWPORT_PADDING);
+    const maxLeft = Math.max(VIEWPORT_PADDING, window.innerWidth - barWidth - VIEWPORT_PADDING);
     const left = Math.min(Math.max(VIEWPORT_PADDING, boundingRect.left), maxLeft);
 
-    addButtonEl.style.top = `${Math.round(top)}px`;
-    addButtonEl.style.left = `${Math.round(left)}px`;
+    addBarEl.style.top = `${Math.round(top)}px`;
+    addBarEl.style.left = `${Math.round(left)}px`;
   }
 
   function analyzeSelection() {
-    const { docId, currentPage, renderScale } = getState();
+    const { docId, currentPage, renderScale, pageText } = getState();
     if (!docId || !currentPage || !renderScale) {
       return { status: 'empty' };
     }
@@ -153,7 +203,10 @@ export function createSelectionController({
 
     return {
       status: 'valid',
+      docId,
+      page: currentPage,
       text: normalizedText,
+      context: extractContextSentence(pageText, normalizedText),
       rects: baseRects,
       boundingRect: range.getBoundingClientRect(),
     };
@@ -162,71 +215,128 @@ export function createSelectionController({
   function evaluateSelection({ notifyOnError = false } = {}) {
     const result = analyzeSelection();
     if (result.status === 'valid') {
-      positionButton(result.boundingRect);
+      lastErrorSignature = '';
+      // Lưu sẵn kết quả chọn hợp lệ lúc hiện nút để thêm từ kể cả khi vùng chọn bị xóa
+      savedSelection = {
+        docId: result.docId,
+        text: result.text,
+        page: result.page,
+        context: result.context,
+        rects: result.rects,
+      };
+      positionButton(result.boundingRect, result.text);
       return;
     }
 
     hideButton();
-    if (notifyOnError && result.status === 'error') {
-      onValidationError?.(result.message);
-    }
-  }
-
-  function scheduleEvaluation(event) {
-    if (event?.target && addButtonEl.contains(event.target)) {
-      return;
-    }
-    if (rafId !== null) {
-      cancelAnimationFrame(rafId);
-    }
-    rafId = requestAnimationFrame(() => {
-      rafId = null;
-      evaluateSelection({ notifyOnError: true });
-    });
-  }
-
-  // Chặn mousedown để giữ nguyên vùng chọn khi người dùng bấm nút "Thêm vào bảng"
-  addButtonEl.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-  });
-
-  addButtonEl.addEventListener('click', () => {
-    const result = analyzeSelection();
-    if (result.status !== 'valid') {
-      hideButton();
-      if (result.status === 'error') {
+    if (result.status === 'error') {
+      if (notifyOnError && result.message !== lastErrorSignature) {
+        lastErrorSignature = result.message;
         onValidationError?.(result.message);
       }
       return;
     }
+    lastErrorSignature = '';
+  }
 
-    const { docId, currentPage, pageText } = getState();
-    const context = extractContextSentence(pageText, result.text);
+  function handleSelectionChange() {
+    if (isPressingAdd) {
+      return;
+    }
 
-    onAddWord?.({
-      docId,
-      text: result.text,
-      page: currentPage,
-      context,
-      rects: result.rects,
-    });
-
-    window.getSelection()?.removeAllRanges();
-    hideButton();
-  });
-
-  document.addEventListener('mouseup', scheduleEvaluation);
-  document.addEventListener('keyup', scheduleEvaluation);
-  document.addEventListener('selectionchange', () => {
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+      lastErrorSignature = '';
+      hideButton();
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    const startInside = textLayerEl.contains(range.startContainer);
+    const endInside = textLayerEl.contains(range.endContainer);
+    if (!startInside && !endInside) {
+      lastErrorSignature = '';
+      hideButton();
+      return;
+    }
+
+    // Ẩn nút/kết quả cũ và chờ vùng chọn đứng yên ~300ms (kể cả khi kéo tay cầm chọn)
+    hideButton();
+    settleTimerId = setTimeout(() => {
+      settleTimerId = null;
+      if (isPressingAdd) {
+        return;
+      }
+      evaluateSelection({ notifyOnError: true });
+    }, SELECTION_SETTLE_MS);
+  }
+
+  // Chặn pointerdown/mousedown trên nút và thanh để giữ vùng chọn và bảo toàn kết quả đã lưu
+  function handlePressStart(event) {
+    event.preventDefault();
+    isPressingAdd = true;
+    if (pressResetTimerId !== null) {
+      clearTimeout(pressResetTimerId);
+    }
+    pressResetTimerId = setTimeout(() => {
+      isPressingAdd = false;
+      pressResetTimerId = null;
+      if (!addBarEl.hidden && !savedSelection) {
+        hideButton();
+      }
+    }, 600);
+  }
+
+  addBarEl.addEventListener('pointerdown', handlePressStart);
+  addBarEl.addEventListener('mousedown', handlePressStart);
+  addBarEl.addEventListener('pointercancel', clearPressGuard);
+
+  addButtonEl.addEventListener('click', () => {
+    clearPressGuard();
+
+    let payload = savedSelection;
+    if (!payload) {
+      const result = analyzeSelection();
+      if (result.status !== 'valid') {
+        hideButton();
+        if (result.status === 'error') {
+          onValidationError?.(result.message);
+        }
+        return;
+      }
+      payload = {
+        docId: result.docId,
+        text: result.text,
+        page: result.page,
+        context: result.context,
+        rects: result.rects,
+      };
+    }
+
+    hideButton();
+    if (!isEditableElement(document.activeElement)) {
+      window.getSelection()?.removeAllRanges();
+    }
+
+    onAddWord?.(payload);
+  });
+
+  document.addEventListener('selectionchange', handleSelectionChange);
+
+  function handleViewportChange() {
+    // Trên cảm ứng thanh cố định ở đáy màn hình nên không ẩn khi cuộn nhẹ
+    if (!isCoarsePointer()) {
+      hideButton();
+    }
+  }
+
+  viewerContainerEl.addEventListener('scroll', handleViewportChange, { passive: true });
+  window.addEventListener('scroll', handleViewportChange, { passive: true });
+  window.addEventListener('resize', () => {
+    if (!isCoarsePointer()) {
       hideButton();
     }
   });
-
-  viewerContainerEl.addEventListener('scroll', hideButton, { passive: true });
-  window.addEventListener('scroll', hideButton, { passive: true });
-  window.addEventListener('resize', hideButton);
 
   return {
     hideButton,

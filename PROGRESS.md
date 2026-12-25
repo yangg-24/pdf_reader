@@ -1,6 +1,6 @@
 # Tiến độ (AI cập nhật sau mỗi mục; [ ] chưa làm, [x] đã làm và đã build được)
 
-Tuần hiện tại: 6
+Tuần hiện tại: 7
 
 ## Đã có (tuần 1-5)
 - Mở PDF, chuyển trang, zoom, text layer, vẽ lại khi xoay màn hình
@@ -28,7 +28,7 @@ Tuần hiện tại: 6
 Đạt khi: tắt hẳn app, mở lại vẫn còn sách và đúng trang; chạy được ở chế độ máy bay.
 
 ## Tuần 7: cảm ứng
-- [ ] Nhấn giữ chọn từ, nút "Thêm vào bảng" không bị thanh công cụ Android che
+- [x] Nhấn giữ chọn từ, nút "Thêm vào bảng" không bị thanh công cụ Android che
 - [ ] Pinch-to-zoom, nút và chữ đủ lớn cho ngón tay
 (Chi tiết bổ sung theo lỗi tôi quan sát được trên tablet.)
 Đạt khi: đánh dấu 20 từ liên tiếp trên tablet không vướng.
