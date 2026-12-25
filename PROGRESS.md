@@ -22,7 +22,7 @@ Tuần hiện tại: 6
       dung lượng đã dùng.
 - [x] Mở đúng trang và zoom đã lưu; lưu ngay khi app rời nền. Trước khi mở cuốn khác phải hủy
       render cũ và destroy tài liệu cũ.
-- [ ] cmaps và standard_fonts của pdfjs-dist đặt trong public/, cấu hình cMapUrl, cMapPacked,
+- [x] cmaps và standard_fonts của pdfjs-dist đặt trong public/, cấu hình cMapUrl, cMapPacked,
       standardFontDataUrl.
 - [ ] Nút Back: đóng bảng/hộp thoại, rồi về thư viện, rồi thoát app.
 Đạt khi: tắt hẳn app, mở lại vẫn còn sách và đúng trang; chạy được ở chế độ máy bay.

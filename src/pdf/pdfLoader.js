@@ -34,10 +34,22 @@ async function computeSha256Hex(arrayBuffer) {
   return Array.from(hashBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-// Tạo tùy chọn mở PDF bằng bản sao dữ liệu để PDF.js không làm rỗng buffer gốc khi chuyển sang worker
+function resolvePublicAssetDirUrl(folderName) {
+  const normalizedBase = import.meta.env.BASE_URL || '/';
+  const basePath = `${normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`}${folderName}/`;
+  if (typeof window !== 'undefined' && window.location?.href) {
+    return new URL(basePath, window.location.href).href;
+  }
+  return basePath;
+}
+
+// Tạo tùy chọn mở PDF bằng bản sao dữ liệu và cấu hình cmaps/fonts offline nội bộ
 function createPdfDocumentOptions(arrayBuffer) {
   return {
     data: arrayBuffer.slice(0),
+    cMapUrl: resolvePublicAssetDirUrl('cmaps'),
+    cMapPacked: true,
+    standardFontDataUrl: resolvePublicAssetDirUrl('standard_fonts'),
   };
 }
 
