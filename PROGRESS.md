@@ -16,7 +16,7 @@ Tuần hiện tại: 6
 - [x] DB version 3: giữ nguyên "words" và "docs" cũ, mở rộng bản ghi "docs" (size, pageCount,
       cover, addedAt, lastOpenedAt), thêm store "bookFiles" (keyPath docId: blob). Ghi hai
       store trong cùng một transaction, chuẩn bị xong dữ liệu rồi mới mở transaction.
-- [ ] Thêm nhiều PDF một lúc. Đưa bản sao dữ liệu cho PDF.js (ArrayBuffer có thể bị chuyển
+- [x] Thêm nhiều PDF một lúc. Đưa bản sao dữ liệu cho PDF.js (ArrayBuffer có thể bị chuyển
       sang worker). Báo lỗi file hỏng, có mật khẩu, trùng, hết dung lượng.
 - [ ] Màn hình thư viện: lưới bìa sách, "Tiếp tục đọc", xóa sách (hỏi giữ hay xóa các từ),
       dung lượng đã dùng.
