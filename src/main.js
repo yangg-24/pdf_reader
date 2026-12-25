@@ -130,6 +130,8 @@ let lastSavedDocId = null;
 let lastSavedPage = 0;
 let lastSavedZoom = 0;
 let isReturningToLibrary = false;
+let pendingRedrawAfterBlur = false;
+let focusOutTimerId = null;
 
 function showToast(message, durationMs = 1500) {
   if (toastTimerId !== null) {
@@ -927,9 +929,14 @@ window.addEventListener('pagehide', () => {
 });
 void registerAppPauseListener(() => saveReadingProgressNow());
 
-// Vẽ lại trang PDF khi xoay ngang/dọc hoặc thay đổi chiều rộng khung xem (bỏ qua khi chỉ bật bàn phím ảo)
+// Vẽ lại trang PDF khi xoay ngang/dọc hoặc thay đổi chiều rộng khung xem (bỏ qua khi đang mở bàn phím gõ ô nhập)
 function scheduleOrientationRedraw({ force = false } = {}) {
   if (!state.pdfDocument) {
+    return;
+  }
+
+  if (isEditableTarget(document.activeElement)) {
+    pendingRedrawAfterBlur = true;
     return;
   }
 
@@ -939,7 +946,10 @@ function scheduleOrientationRedraw({ force = false } = {}) {
 
   orientationRedrawTimerId = setTimeout(() => {
     orientationRedrawTimerId = null;
-    if (!state.pdfDocument) {
+    if (!state.pdfDocument || isEditableTarget(document.activeElement)) {
+      if (isEditableTarget(document.activeElement)) {
+        pendingRedrawAfterBlur = true;
+      }
       return;
     }
 
@@ -949,12 +959,81 @@ function scheduleOrientationRedraw({ force = false } = {}) {
     }
 
     requestAnimationFrame(() => {
-      if (state.pdfDocument) {
+      if (state.pdfDocument && !isEditableTarget(document.activeElement)) {
         renderCurrentPage();
       }
     });
   }, 150);
 }
+
+// Đồng bộ chiều cao hiển thị thực tế khi bàn phím ảo bật/tắt để ô đang gõ không bị che
+function syncVisualViewportLayout() {
+  const visualViewport = window.visualViewport;
+  if (!visualViewport) {
+    return;
+  }
+
+  if (visualViewport.scale <= 1.01) {
+    document.documentElement.style.setProperty(
+      '--visual-viewport-height',
+      `${Math.round(visualViewport.height)}px`
+    );
+  }
+
+  const keyboardInset = Math.max(
+    0,
+    window.innerHeight - visualViewport.height - visualViewport.offsetTop
+  );
+  const isKeyboardOpen = keyboardInset > 100 && isEditableTarget(document.activeElement);
+  document.body.classList.toggle('keyboard-open', isKeyboardOpen);
+
+  const activeEl = document.activeElement;
+  if (isEditableTarget(activeEl) && wordPanelEl.contains(activeEl)) {
+    requestAnimationFrame(() => {
+      if (document.activeElement === activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  }
+}
+
+document.addEventListener('focusin', (event) => {
+  if (focusOutTimerId !== null) {
+    clearTimeout(focusOutTimerId);
+    focusOutTimerId = null;
+  }
+
+  const isEditingWordPanel =
+    isEditableTarget(event.target) && wordPanelEl.contains(event.target);
+  document.body.classList.toggle('word-panel-editing', isEditingWordPanel);
+  syncVisualViewportLayout();
+});
+
+document.addEventListener('focusout', () => {
+  if (focusOutTimerId !== null) {
+    clearTimeout(focusOutTimerId);
+  }
+  // Đợi một nhịp ngắn để chuyển focus giữa hai ô nhập không làm giật layout
+  focusOutTimerId = setTimeout(() => {
+    focusOutTimerId = null;
+    const activeEl = document.activeElement;
+    const stillEditingWordPanel =
+      isEditableTarget(activeEl) && wordPanelEl.contains(activeEl);
+    document.body.classList.toggle('word-panel-editing', stillEditingWordPanel);
+    if (!isEditableTarget(activeEl)) {
+      document.body.classList.remove('keyboard-open');
+      if (pendingRedrawAfterBlur) {
+        pendingRedrawAfterBlur = false;
+        scheduleOrientationRedraw({ force: false });
+      }
+    }
+    syncVisualViewportLayout();
+  }, 50);
+});
+
+window.visualViewport?.addEventListener('resize', syncVisualViewportLayout);
+window.visualViewport?.addEventListener('scroll', syncVisualViewportLayout);
+syncVisualViewportLayout();
 
 window.addEventListener('orientationchange', () => {
   scheduleOrientationRedraw({ force: true });

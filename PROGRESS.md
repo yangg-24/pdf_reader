@@ -30,7 +30,7 @@ Tuần hiện tại: 7
 ## Tuần 7: cảm ứng
 - [x] Nhấn giữ chọn từ, nút "Thêm vào bảng" không bị thanh công cụ Android che
 - [x] Pinch-to-zoom: phóng tạm CSS transform, thả tay vẽ lại 1 lần và giữ điểm giữa hai ngón
-- [ ] Nút và ô nhập tối thiểu 48x48px trên cảm ứng, bàn phím ảo không che hay làm mất focus
+- [x] Nút và ô nhập tối thiểu 48x48px trên cảm ứng, bàn phím ảo không che hay làm mất focus
 (Chi tiết bổ sung theo lỗi tôi quan sát được trên tablet.)
 Đạt khi: đánh dấu 20 từ liên tiếp trên tablet không vướng.
 
