@@ -191,6 +191,57 @@ body.keyboard-open .workspace {
   z-index: 2;
 }
 
+/* Lớp hiệu ứng lật trang chồng khít trên trang thật: ẩn hoàn toàn khi đứng yên */
+.flip-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flip-stage.is-active {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.flip-book {
+  width: 100%;
+  height: 100%;
+}
+
+.flip-page {
+  width: 100%;
+  height: 100%;
+  background-color: #ffffff;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.flip-page-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.flip-page-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: #ffffff;
+  color: #9ca3af;
+  font-size: 14px;
+}
+
 /* Nút nổi xuất hiện ngay cạnh vùng chọn chữ (dùng chuột) */
 .add-word-bar {
   position: fixed;

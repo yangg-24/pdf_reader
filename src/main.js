@@ -4,6 +4,7 @@ import { AbortException, PixelsPerInch, RenderingCancelledException } from 'pdfj
 import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromBlob } from './pdf/pdfLoader.js';
 import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
+import { createPageFlipController } from './pdf/pageFlipController.js';
 import { createPinchZoomController } from './pdf/pinchZoom.js';
 import { createWordStore } from './word/store.js';
 import {
@@ -71,6 +72,8 @@ const pdfPageEl = document.getElementById('pdf-page');
 const pdfCanvasEl = document.getElementById('pdf-canvas');
 const highlightLayerEl = document.getElementById('highlight-layer');
 const textLayerEl = document.getElementById('text-layer');
+const flipStageEl = document.getElementById('flip-stage');
+const flipBookEl = document.getElementById('flip-book');
 const addWordBarEl = document.getElementById('add-word-bar');
 const addWordPreviewEl = document.getElementById('add-word-preview');
 const addWordBtnEl = document.getElementById('add-word-btn');
@@ -309,6 +312,7 @@ const pinchZoomController = createPinchZoomController({
   getZoom: () => state.zoom,
   onPinchStart: () => {
     selectionController.hideButton();
+    pageFlipController?.cancelGesture();
   },
   onPinchMove: (previewZoom) => {
     zoomIndicatorEl.textContent = `${Math.round(previewZoom * 100)}%`;
@@ -324,7 +328,44 @@ const pinchZoomController = createPinchZoomController({
   },
 });
 
-async function renderCurrentPage(expectedLoadId = activeLoadId, { zoomAnchor = null } = {}) {
+const pageFlipController = createPageFlipController({
+  viewerContainerEl,
+  pageContainerEl: pdfPageEl,
+  canvasEl: pdfCanvasEl,
+  flipStageEl,
+  flipBookEl,
+  baseScale: PixelsPerInch.PDF_TO_CSS_UNITS,
+  getContext: () => ({
+    pdfDocument: state.pdfDocument,
+    docId: state.docId,
+    currentPage: state.currentPage,
+    totalPages: state.totalPages,
+    zoom: state.zoom,
+    maxWidth: getAvailableViewerWidth(),
+    isRendering: () => state.isRendering,
+    isBlocked: () =>
+      state.screen !== 'reader' ||
+      state.isLoading ||
+      state.isWordPanelOpen ||
+      libraryView.isDeleteDialogOpen() ||
+      !addWordBarEl.hidden ||
+      pinchZoomController.isPinching() ||
+      isEditableTarget(document.activeElement),
+  }),
+  onFlipToPage: (targetPage) => {
+    if (!state.pdfDocument || targetPage < 1 || targetPage > state.totalPages) {
+      return Promise.resolve();
+    }
+    state.currentPage = targetPage;
+    scheduleSaveReadingProgress();
+    return renderCurrentPage(activeLoadId, { isFromFlip: true });
+  },
+});
+
+async function renderCurrentPage(
+  expectedLoadId = activeLoadId,
+  { zoomAnchor = null, isFromFlip = false } = {}
+) {
   const targetDocument = state.pdfDocument;
   if (!targetDocument) {
     return;
@@ -380,6 +421,15 @@ async function renderCurrentPage(expectedLoadId = activeLoadId, { zoomAnchor = n
     }
 
     renderHighlightsForCurrentPage();
+    state.isRendering = false;
+
+    pageFlipController.syncCurrentPage({
+      page: state.currentPage,
+      totalPages: state.totalPages,
+      width: pdfPageEl.clientWidth,
+      height: pdfPageEl.clientHeight,
+      isFromFlip,
+    });
 
     if (!result.hasSelectableText) {
       showBanner(
@@ -415,6 +465,7 @@ async function renderCurrentPage(expectedLoadId = activeLoadId, { zoomAnchor = n
 
 // Hủy các tác vụ đang chạy, xóa sạch canvas/text layer/highlight và giải phóng PDF cũ
 async function resetDocument() {
+  pageFlipController?.reset();
   pinchZoomController?.cancelPinch();
   selectionController.hideButton();
   window.getSelection()?.removeAllRanges();
@@ -731,18 +782,22 @@ prevPageBtn.addEventListener('click', () => {
   if (!state.pdfDocument || state.currentPage <= 1) {
     return;
   }
-  state.currentPage -= 1;
-  scheduleSaveReadingProgress();
-  renderCurrentPage();
+  if (!pageFlipController.flipBy(-1)) {
+    state.currentPage -= 1;
+    scheduleSaveReadingProgress();
+    void renderCurrentPage();
+  }
 });
 
 nextPageBtn.addEventListener('click', () => {
   if (!state.pdfDocument || state.currentPage >= state.totalPages) {
     return;
   }
-  state.currentPage += 1;
-  scheduleSaveReadingProgress();
-  renderCurrentPage();
+  if (!pageFlipController.flipBy(1)) {
+    state.currentPage += 1;
+    scheduleSaveReadingProgress();
+    void renderCurrentPage();
+  }
 });
 
 zoomOutBtn.addEventListener('click', () => {

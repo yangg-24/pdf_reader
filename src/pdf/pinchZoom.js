@@ -177,5 +177,6 @@ export function createPinchZoomController({
 
   return {
     cancelPinch,
+    isPinching: () => isPinching,
   };
 }

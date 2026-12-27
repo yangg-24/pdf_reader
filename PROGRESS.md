@@ -1,6 +1,6 @@
 # Tiến độ (AI cập nhật sau mỗi mục; [ ] chưa làm, [x] đã làm và đã build được)
 
-Tuần hiện tại: 7
+Tuần hiện tại: 8
 
 ## Đã có (tuần 1-5)
 - Mở PDF, chuyển trang, zoom, text layer, vẽ lại khi xoay màn hình
@@ -35,9 +35,9 @@ Tuần hiện tại: 7
 Đạt khi: đánh dấu 20 từ liên tiếp trên tablet không vướng.
 
 ## Tuần 8-9: lật trang
-- [ ] Thử nghiệm trước: lật 10 trang PDF thật trên tablet (thử StPageFlip; hỏi tôi trước khi
+- [x] Thử nghiệm trước: lật 10 trang PDF thật trên tablet (thử StPageFlip; hỏi tôi trước khi
       cài, kiểm tra giấy phép, ghim phiên bản)
-- [ ] Khi đang lật hiện ảnh trang; khi dừng hiện trang thật có text layer và highlight
-- [ ] Chạm hoặc kéo từ mép để lật, nhấn giữ để chọn chữ
-- [ ] Chỉ dựng trang hiện tại và vài trang kế bên
+- [x] Khi đang lật hiện ảnh trang; khi dừng hiện trang thật có text layer và highlight
+- [x] Chạm hoặc kéo từ mép để lật, nhấn giữ để chọn chữ
+- [x] Chỉ dựng trang hiện tại và vài trang kế bên
 Đạt khi: lật mượt, chọn chữ được sau khi lật. Không đạt thì dùng lật phẳng bằng CSS.
