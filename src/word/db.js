@@ -1,10 +1,83 @@
 const DB_NAME = 'pdf-reader';
-const DB_VERSION = 1;
+const DB_VERSION = 3;
 const STORE_NAME = 'words';
+const DOCS_STORE_NAME = 'docs';
+const BOOK_FILES_STORE_NAME = 'bookFiles';
 const DOC_ID_INDEX = 'docId';
 
 let dbPromise = null;
 let hasRequestedPersist = false;
+
+function normalizeText(value) {
+  return typeof value === 'string' ? value.normalize('NFC') : '';
+}
+
+function isQuotaExceededError(error) {
+  if (!error) {
+    return false;
+  }
+  return (
+    error.name === 'QuotaExceededError' ||
+    error.code === 22 ||
+    error.code === 1014
+  );
+}
+
+// Chuyển lỗi IndexedDB sang thông báo tiếng Việt, giữ tên QuotaExceededError khi đầy bộ nhớ
+function createDbError(error, fallbackMessage) {
+  if (isQuotaExceededError(error)) {
+    const quotaError = new Error(
+      'Bộ nhớ lưu trữ đã đầy, không thể lưu thêm dữ liệu sách.'
+    );
+    quotaError.name = 'QuotaExceededError';
+    return quotaError;
+  }
+  return error instanceof Error ? error : new Error(fallbackMessage);
+}
+
+// Chuẩn hóa bản ghi sách đọc từ IndexedDB để tương thích bản ghi cũ thiếu trường mới
+export function normalizeDocRecord(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return null;
+  }
+
+  const docId = normalizeText(String(raw.docId ?? '')).trim();
+  if (!docId) {
+    return null;
+  }
+
+  const lastPage =
+    typeof raw.lastPage === 'number' && Number.isInteger(raw.lastPage) && raw.lastPage >= 1
+      ? raw.lastPage
+      : 1;
+  const zoom =
+    typeof raw.zoom === 'number' && Number.isFinite(raw.zoom) && raw.zoom > 0
+      ? raw.zoom
+      : 1.0;
+
+  return {
+    docId,
+    name: normalizeText(raw.name ?? ''),
+    size: typeof raw.size === 'number' && Number.isFinite(raw.size) && raw.size >= 0 ? raw.size : 0,
+    pageCount:
+      typeof raw.pageCount === 'number' && Number.isInteger(raw.pageCount) && raw.pageCount > 0
+        ? raw.pageCount
+        : 0,
+    cover: raw.cover instanceof Blob ? raw.cover : null,
+    lastPage,
+    zoom,
+    addedAt:
+      typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) && raw.addedAt >= 0
+        ? raw.addedAt
+        : 0,
+    lastOpenedAt:
+      typeof raw.lastOpenedAt === 'number' &&
+      Number.isFinite(raw.lastOpenedAt) &&
+      raw.lastOpenedAt >= 0
+        ? raw.lastOpenedAt
+        : 0,
+  };
+}
 
 // Yêu cầu trình duyệt giữ dữ liệu bền vững (chỉ gọi một lần, bỏ qua nếu bị từ chối)
 export async function requestPersistentStorage() {
@@ -24,7 +97,24 @@ export async function requestPersistentStorage() {
   }
 }
 
-// Mở kết nối IndexedDB "pdf-reader" (version 1) và tạo store "words" nếu chưa có
+// Ước lượng dung lượng đã dùng và hạn mức bộ nhớ trình duyệt/WebView
+export async function getStorageEstimate() {
+  if (typeof navigator === 'undefined' || typeof navigator.storage?.estimate !== 'function') {
+    return null;
+  }
+
+  try {
+    const estimate = await navigator.storage.estimate();
+    return {
+      usage: typeof estimate?.usage === 'number' && Number.isFinite(estimate.usage) ? estimate.usage : 0,
+      quota: typeof estimate?.quota === 'number' && Number.isFinite(estimate.quota) ? estimate.quota : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Mở kết nối IndexedDB "pdf-reader" (version 3); tạo an toàn từng store nếu chưa tồn tại
 function openDatabase() {
   if (dbPromise) {
     return dbPromise;
@@ -46,16 +136,25 @@ function openDatabase() {
 
     request.onupgradeneeded = () => {
       const db = request.result;
-      let store;
+      let wordsStore;
 
+      // Giữ nguyên dữ liệu "words" và "docs" cũ: chỉ tạo store/index khi chưa có
       if (!db.objectStoreNames.contains(STORE_NAME)) {
-        store = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        wordsStore = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       } else {
-        store = request.transaction.objectStore(STORE_NAME);
+        wordsStore = request.transaction.objectStore(STORE_NAME);
       }
 
-      if (!store.indexNames.contains(DOC_ID_INDEX)) {
-        store.createIndex(DOC_ID_INDEX, DOC_ID_INDEX, { unique: false });
+      if (!wordsStore.indexNames.contains(DOC_ID_INDEX)) {
+        wordsStore.createIndex(DOC_ID_INDEX, DOC_ID_INDEX, { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains(DOCS_STORE_NAME)) {
+        db.createObjectStore(DOCS_STORE_NAME, { keyPath: 'docId' });
+      }
+
+      if (!db.objectStoreNames.contains(BOOK_FILES_STORE_NAME)) {
+        db.createObjectStore(BOOK_FILES_STORE_NAME, { keyPath: 'docId' });
       }
     };
 
@@ -260,6 +359,420 @@ export async function addWordsIfMissing(words) {
 
     transaction.onabort = () => {
       reject(transaction.error ?? new Error('Giao dịch khôi phục IndexedDB bị hủy.'));
+    };
+  });
+}
+
+// Đọc toàn bộ danh sách sách trong "docs" kèm trạng thái có file trong "bookFiles" hay chưa
+export async function getAllDocs() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([DOCS_STORE_NAME, BOOK_FILES_STORE_NAME], 'readonly');
+    const docsStore = transaction.objectStore(DOCS_STORE_NAME);
+    const bookFilesStore = transaction.objectStore(BOOK_FILES_STORE_NAME);
+
+    const docsRequest = docsStore.getAll();
+    const keysRequest = bookFilesStore.getAllKeys();
+    let docsResult = [];
+    let fileKeySet = new Set();
+
+    docsRequest.onsuccess = () => {
+      docsResult = Array.isArray(docsRequest.result) ? docsRequest.result : [];
+    };
+
+    keysRequest.onsuccess = () => {
+      const keys = Array.isArray(keysRequest.result) ? keysRequest.result : [];
+      fileKeySet = new Set(keys.map((key) => normalizeText(String(key)).trim()));
+    };
+
+    docsRequest.onerror = () => {
+      reject(createDbError(docsRequest.error, 'Không thể đọc danh sách sách từ IndexedDB.'));
+    };
+
+    keysRequest.onerror = () => {
+      reject(createDbError(keysRequest.error, 'Không thể kiểm tra file sách trong IndexedDB.'));
+    };
+
+    transaction.oncomplete = () => {
+      const docs = docsResult
+        .map(normalizeDocRecord)
+        .filter(Boolean)
+        .map((doc) => ({
+          ...doc,
+          hasFile: fileKeySet.has(doc.docId),
+        }))
+        .sort((a, b) => {
+          if (b.lastOpenedAt !== a.lastOpenedAt) {
+            return b.lastOpenedAt - a.lastOpenedAt;
+          }
+          return b.addedAt - a.addedAt;
+        });
+      resolve(docs);
+    };
+
+    transaction.onerror = () => {
+      reject(createDbError(transaction.error, 'Lỗi giao dịch đọc danh sách sách.'));
+    };
+
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc danh sách sách bị hủy.'));
+    };
+  });
+}
+
+// Đọc thông tin một cuốn sách theo docId (chuẩn hóa các trường còn thiếu)
+export async function getDoc(docId) {
+  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  if (!normalizedId) {
+    return null;
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(DOCS_STORE_NAME, 'readonly');
+    const store = transaction.objectStore(DOCS_STORE_NAME);
+    const request = store.get(normalizedId);
+
+    request.onsuccess = () => {
+      resolve(normalizeDocRecord(request.result));
+    };
+
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể đọc thông tin sách từ IndexedDB.'));
+    };
+
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc thông tin sách bị hủy.'));
+    };
+  });
+}
+
+// Lấy Blob file PDF gốc từ store "bookFiles" theo docId
+export async function getBookFile(docId) {
+  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  if (!normalizedId) {
+    return null;
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(BOOK_FILES_STORE_NAME, 'readonly');
+    const store = transaction.objectStore(BOOK_FILES_STORE_NAME);
+    const request = store.get(normalizedId);
+
+    request.onsuccess = () => {
+      const record = request.result;
+      resolve(record?.blob instanceof Blob ? record.blob : null);
+    };
+
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể đọc file sách từ IndexedDB.'));
+    };
+
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc file sách bị hủy.'));
+    };
+  });
+}
+
+// Lưu metadata vào "docs" và file gốc vào "bookFiles" trong CÙNG MỘT transaction
+// (Mọi bước bất đồng bộ như hash, đếm trang, vẽ bìa phải hoàn tất trước khi gọi hàm này)
+export async function saveBook({
+  docId,
+  name,
+  size,
+  pageCount,
+  cover = null,
+  blob,
+  now = Date.now(),
+}) {
+  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  if (!normalizedId) {
+    throw new Error('Thiếu mã docId hợp lệ để lưu sách.');
+  }
+  if (!(blob instanceof Blob)) {
+    throw new Error('Thiếu dữ liệu file PDF để lưu sách.');
+  }
+
+  const normalizedName = normalizeText(name ?? '');
+  const safeSize = typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : blob.size;
+  const safePageCount =
+    typeof pageCount === 'number' && Number.isInteger(pageCount) && pageCount > 0 ? pageCount : 0;
+  const safeCover = cover instanceof Blob ? cover : null;
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([DOCS_STORE_NAME, BOOK_FILES_STORE_NAME], 'readwrite');
+    const docsStore = transaction.objectStore(DOCS_STORE_NAME);
+    const bookFilesStore = transaction.objectStore(BOOK_FILES_STORE_NAME);
+
+    let settled = false;
+    let outcome = null;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    const fileReq = bookFilesStore.get(normalizedId);
+    const docReq = docsStore.get(normalizedId);
+    let hasFileResult = false;
+    let hasDocResult = false;
+    let existingFile = null;
+    let existingDoc = null;
+
+    function tryWriteWhenReady() {
+      if (!hasFileResult || !hasDocResult) {
+        return;
+      }
+
+      if (existingFile?.blob instanceof Blob) {
+        outcome = {
+          status: 'duplicate',
+          doc: normalizeDocRecord(
+            existingDoc || {
+              docId: normalizedId,
+              name: normalizedName,
+              size: safeSize,
+              pageCount: safePageCount,
+              cover: safeCover,
+              lastPage: 1,
+              zoom: 1.0,
+              addedAt: now,
+              lastOpenedAt: 0,
+            }
+          ),
+        };
+        return;
+      }
+
+      const baseDoc = normalizeDocRecord(existingDoc);
+      const docRecord = baseDoc
+        ? {
+            ...baseDoc,
+            name: normalizedName || baseDoc.name,
+            size: safeSize,
+            pageCount: safePageCount || baseDoc.pageCount,
+            cover: safeCover ?? baseDoc.cover,
+            addedAt: baseDoc.addedAt || now,
+          }
+        : {
+            docId: normalizedId,
+            name: normalizedName,
+            size: safeSize,
+            pageCount: safePageCount,
+            cover: safeCover,
+            lastPage: 1,
+            zoom: 1.0,
+            addedAt: now,
+            lastOpenedAt: 0,
+          };
+
+      outcome = {
+        status: baseDoc ? 'attached' : 'added',
+        doc: docRecord,
+      };
+
+      const putDocReq = docsStore.put(docRecord);
+      const putFileReq = bookFilesStore.put({ docId: normalizedId, blob });
+
+      putDocReq.onerror = () => {
+        fail(putDocReq.error, 'Không thể lưu thông tin sách vào IndexedDB.');
+      };
+      putFileReq.onerror = () => {
+        fail(putFileReq.error, 'Không thể lưu file sách vào IndexedDB.');
+      };
+    }
+
+    fileReq.onsuccess = () => {
+      existingFile = fileReq.result ?? null;
+      hasFileResult = true;
+      tryWriteWhenReady();
+    };
+
+    docReq.onsuccess = () => {
+      existingDoc = docReq.result ?? null;
+      hasDocResult = true;
+      tryWriteWhenReady();
+    };
+
+    fileReq.onerror = () => {
+      fail(fileReq.error, 'Không thể kiểm tra file sách đã tồn tại.');
+    };
+
+    docReq.onerror = () => {
+      fail(docReq.error, 'Không thể kiểm tra thông tin sách đã tồn tại.');
+    };
+
+    transaction.oncomplete = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(outcome);
+    };
+
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch lưu sách vào IndexedDB.');
+    };
+
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch lưu sách vào IndexedDB bị hủy.');
+    };
+  });
+}
+
+// Cập nhật vị trí trang đang đọc, mức zoom và thời điểm mở gần nhất vào store "docs"
+export async function updateDocProgress(docId, { lastPage, zoom, lastOpenedAt } = {}) {
+  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  if (!normalizedId) {
+    return null;
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(DOCS_STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(DOCS_STORE_NAME);
+    const getRequest = store.get(normalizedId);
+    let updatedRecord = null;
+    let settled = false;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    getRequest.onsuccess = () => {
+      const existing = normalizeDocRecord(getRequest.result);
+      if (!existing) {
+        return;
+      }
+
+      updatedRecord = {
+        ...existing,
+        lastPage:
+          typeof lastPage === 'number' && Number.isInteger(lastPage) && lastPage >= 1
+            ? lastPage
+            : existing.lastPage,
+        zoom:
+          typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0
+            ? zoom
+            : existing.zoom,
+        lastOpenedAt:
+          typeof lastOpenedAt === 'number' && Number.isFinite(lastOpenedAt) && lastOpenedAt >= 0
+            ? lastOpenedAt
+            : existing.lastOpenedAt,
+      };
+
+      const putRequest = store.put(updatedRecord);
+      putRequest.onerror = () => {
+        fail(putRequest.error, 'Không thể lưu tiến độ đọc sách vào IndexedDB.');
+      };
+    };
+
+    getRequest.onerror = () => {
+      fail(getRequest.error, 'Không thể đọc thông tin sách để cập nhật tiến độ.');
+    };
+
+    transaction.oncomplete = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(updatedRecord);
+    };
+
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch cập nhật tiến độ đọc.');
+    };
+
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch cập nhật tiến độ đọc bị hủy.');
+    };
+  });
+}
+
+// Xóa sách khỏi "docs" và "bookFiles"; tùy chọn xóa kèm toàn bộ từ thuộc docId trong "words"
+export async function deleteBook(docId, { deleteWords = false } = {}) {
+  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  if (!normalizedId) {
+    return { deletedWordsCount: 0 };
+  }
+
+  const db = await openDatabase();
+  const storeNames = deleteWords
+    ? [DOCS_STORE_NAME, BOOK_FILES_STORE_NAME, STORE_NAME]
+    : [DOCS_STORE_NAME, BOOK_FILES_STORE_NAME];
+
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(storeNames, 'readwrite');
+    const docsStore = transaction.objectStore(DOCS_STORE_NAME);
+    const bookFilesStore = transaction.objectStore(BOOK_FILES_STORE_NAME);
+
+    let deletedWordsCount = 0;
+    let settled = false;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    const delDocReq = docsStore.delete(normalizedId);
+    const delFileReq = bookFilesStore.delete(normalizedId);
+
+    delDocReq.onerror = () => {
+      fail(delDocReq.error, 'Không thể xóa thông tin sách khỏi IndexedDB.');
+    };
+    delFileReq.onerror = () => {
+      fail(delFileReq.error, 'Không thể xóa file sách khỏi IndexedDB.');
+    };
+
+    if (deleteWords) {
+      const wordsStore = transaction.objectStore(STORE_NAME);
+      const docIndex = wordsStore.index(DOC_ID_INDEX);
+      const cursorReq = docIndex.openKeyCursor(IDBKeyRange.only(normalizedId));
+
+      cursorReq.onsuccess = () => {
+        const cursor = cursorReq.result;
+        if (!cursor) {
+          return;
+        }
+        const delWordReq = wordsStore.delete(cursor.primaryKey);
+        delWordReq.onerror = () => {
+          fail(delWordReq.error, 'Không thể xóa từ vựng của sách khỏi IndexedDB.');
+        };
+        deletedWordsCount += 1;
+        cursor.continue();
+      };
+
+      cursorReq.onerror = () => {
+        fail(cursorReq.error, 'Không thể duyệt danh sách từ để xóa.');
+      };
+    }
+
+    transaction.oncomplete = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve({ deletedWordsCount });
+    };
+
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch xóa sách.');
+    };
+
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch xóa sách bị hủy.');
     };
   });
 }

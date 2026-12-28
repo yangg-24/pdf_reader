@@ -13,6 +13,7 @@ body {
   margin: 0;
   height: 100vh;
   height: 100dvh;
+  height: var(--visual-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -132,19 +133,28 @@ body {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+body.keyboard-open .workspace {
+  padding-bottom: 0;
+}
+
 .viewer-container {
   flex: 1;
   min-width: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
   align-items: flex-start;
   padding: 24px 16px;
   overflow: auto;
   overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+.viewer-container.is-zoomed {
+  touch-action: pan-x pan-y;
 }
 
 .empty-state {
-  margin: 48px 0;
+  margin: 48px auto;
   font-size: 15px;
   color: #6b7280;
   text-align: center;
@@ -156,6 +166,8 @@ body {
   --scale-round-y: 1px;
   position: relative;
   flex-shrink: 0;
+  margin: 0 auto;
+  transform-origin: 0 0;
   background-color: #ffffff;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
 }
@@ -183,10 +195,61 @@ body {
   z-index: 2;
 }
 
-/* Nút nổi xuất hiện ngay cạnh vùng chọn chữ */
-.add-word-btn {
+/* Lớp hiệu ứng lật trang chồng khít trên trang thật: ẩn hoàn toàn khi đứng yên */
+.flip-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.flip-stage.is-active {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.flip-book {
+  width: 100%;
+  height: 100%;
+}
+
+.flip-page {
+  width: 100%;
+  height: 100%;
+  background-color: #ffffff;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.flip-page-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Nút nổi xuất hiện ngay cạnh vùng chọn chữ (dùng chuột) */
+.add-word-bar {
   position: fixed;
   z-index: 50;
+}
+
+.add-word-bar[hidden] {
+  display: none;
+}
+
+.add-word-preview {
+  display: none;
+}
+
+.add-word-btn {
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 600;
@@ -196,6 +259,7 @@ body {
   border-radius: 6px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .add-word-btn:hover {
@@ -367,6 +431,7 @@ body {
   background-color: transparent;
   border: 1px solid transparent;
   border-radius: 4px;
+  scroll-margin-block: 16px;
 }
 
 .word-item-text-input:hover {
@@ -403,6 +468,7 @@ body {
   background-color: #ffffff;
   border: 1px solid #d1d5db;
   border-radius: 4px;
+  scroll-margin-block: 16px;
 }
 
 .word-item-meaning-input:focus {
@@ -470,24 +536,91 @@ body {
     border-left: none;
     border-top: 1px solid #d1d5db;
   }
+
+  /* Khi đang mở bàn phím để gõ trong bảng từ, nới chiều cao bảng để không che ô nhập */
+  body.word-panel-editing .viewer-container,
+  body.keyboard-open .viewer-container {
+    flex: 0 1 auto;
+    min-height: 64px;
+  }
+
+  body.word-panel-editing .word-panel,
+  body.keyboard-open .word-panel {
+    flex: 1 1 auto;
+    max-height: 80%;
+  }
 }
 
 @media (pointer: coarse) {
   .file-picker-btn,
   .toolbar button {
-    min-height: 40px;
+    min-width: 48px;
+    min-height: 48px;
     padding: 8px 12px;
   }
 
   .word-panel-close-btn {
-    width: 36px;
-    height: 36px;
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
   }
 
   .export-excel-btn,
   .word-panel-secondary-btn,
   .word-delete-btn {
-    min-height: 36px;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 8px 12px;
+  }
+
+  .word-item-text-input,
+  .word-item-meaning-input {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 8px 10px;
+    font-size: 16px;
+  }
+
+  /* Thanh cố định ở đáy màn hình trên thiết bị cảm ứng để tránh thanh công cụ hệ thống che nút */
+  .add-word-bar {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 55;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: calc(48px + env(safe-area-inset-bottom, 0px));
+    padding: 8px calc(12px + env(safe-area-inset-right, 0px))
+      calc(8px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+    background-color: #ffffff;
+    border-top: 1px solid #d1d5db;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.14);
+  }
+
+  .add-word-preview {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: #111827;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .add-word-btn {
+    flex-shrink: 0;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 10px 16px;
+    font-size: 15px;
+    box-shadow: none;
   }
 }
 
@@ -510,4 +643,380 @@ body {
 
 .toast-message[hidden] {
   display: none;
+}
+
+.library-screen,
+.reader-screen {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.library-screen[hidden],
+.reader-screen[hidden],
+.dialog-backdrop[hidden] {
+  display: none;
+}
+
+/* Màn hình Thư viện sách */
+.library-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: calc(12px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    12px
+    calc(16px + env(safe-area-inset-left, 0px));
+  background-color: #ffffff;
+  border-bottom: 1px solid #d1d5db;
+}
+
+.library-header-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.library-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.storage-usage {
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.library-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.library-add-btn.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.library-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px calc(16px + env(safe-area-inset-right, 0px))
+    calc(24px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.library-section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #374151;
+}
+
+/* Thẻ lớn Tiếp tục đọc ở trên cùng */
+.continue-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px;
+  background-color: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
+  cursor: pointer;
+}
+
+.continue-card:hover {
+  border-color: #3b82f6;
+  background-color: #f8fafc;
+}
+
+.continue-card-cover {
+  width: 78px;
+  height: 108px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #e5e7eb;
+  border: 1px solid #d1d5db;
+}
+
+.continue-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.continue-card-title {
+  margin: 0;
+  width: 100%;
+  font-size: 17px;
+  font-weight: 600;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.continue-card-meta {
+  margin: 0;
+  font-size: 14px;
+  color: #4b5563;
+}
+
+.continue-card-cta {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ffffff;
+  background-color: #2563eb;
+  border-radius: 6px;
+}
+
+.library-empty {
+  margin: 32px 0;
+  font-size: 15px;
+  color: #6b7280;
+  text-align: center;
+}
+
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 14px;
+}
+
+.book-card {
+  display: flex;
+  flex-direction: column;
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
+}
+
+.book-card--missing {
+  border-color: #fcd34d;
+  background-color: #fffbeb;
+}
+
+.book-card-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  padding: 10px;
+  text-align: left;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.book-card-main:hover {
+  background-color: #f9fafb;
+}
+
+.book-card-cover {
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 6px;
+  overflow: hidden;
+  background-color: #e5e7eb;
+  border: 1px solid #e5e7eb;
+  margin-bottom: 8px;
+}
+
+.book-cover-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.book-cover-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: #6b7280;
+  background-color: #f3f4f6;
+}
+
+.book-card-title {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #111827;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.book-card-meta {
+  margin: 0;
+  font-size: 12px;
+  color: #4b5563;
+}
+
+.book-card-missing-note {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: #b45309;
+}
+
+.book-card-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 6px 10px 10px;
+  border-top: 1px solid #f3f4f6;
+}
+
+.book-delete-btn {
+  padding: 4px 10px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #991b1b;
+  background-color: #fee2e2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.book-delete-btn:hover {
+  background-color: #fecaca;
+}
+
+.back-to-library-btn {
+  font-weight: 600;
+}
+
+/* Hộp thoại xác nhận xóa sách */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background-color: rgba(17, 24, 39, 0.52);
+}
+
+.dialog-box {
+  width: 100%;
+  max-width: 400px;
+  padding: 18px;
+  background-color: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+}
+
+.dialog-title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.dialog-message {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #374151;
+  word-break: break-word;
+}
+
+.dialog-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dialog-btn {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dialog-btn--secondary {
+  color: #111827;
+  background-color: #f3f4f6;
+}
+
+.dialog-btn--secondary:hover:not(:disabled) {
+  background-color: #e5e7eb;
+}
+
+.dialog-btn--danger {
+  color: #ffffff;
+  background-color: #dc2626;
+  border-color: #b91c1c;
+}
+
+.dialog-btn--danger:hover:not(:disabled) {
+  background-color: #b91c1c;
+}
+
+.dialog-btn--cancel {
+  color: #4b5563;
+  background-color: #ffffff;
+}
+
+.dialog-btn--cancel:hover:not(:disabled) {
+  background-color: #f9fafb;
+}
+
+.dialog-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+@media (pointer: coarse) {
+  .book-delete-btn {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 8px 14px;
+  }
+
+  .dialog-btn {
+    min-width: 48px;
+    min-height: 48px;
+  }
 }

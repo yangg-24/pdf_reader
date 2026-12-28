@@ -1,3 +1,5 @@
+import { saveFile } from '../platform.js';
+
 const SHEET_NAME = 'Từ vựng';
 const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -78,22 +80,6 @@ async function loadWorkbookConstructor() {
   return Workbook;
 }
 
-function triggerBlobDownload(blob, fileName) {
-  const objectUrl = URL.createObjectURL(blob);
-  const linkEl = document.createElement('a');
-  linkEl.href = objectUrl;
-  linkEl.download = fileName;
-  linkEl.hidden = true;
-
-  document.body.append(linkEl);
-  linkEl.click();
-  linkEl.remove();
-
-  setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
-  }, 1000);
-}
-
 // Xuất danh sách từ của PDF đang mở ra file .xlsx
 export async function exportWordsToExcel({ entries, docName }) {
   const Workbook = await loadWorkbookConstructor();
@@ -143,7 +129,7 @@ export async function exportWordsToExcel({ entries, docName }) {
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: XLSX_MIME_TYPE });
   const fileName = buildExportFileName(docName);
-  triggerBlobDownload(blob, fileName);
+  const saved = await saveFile(blob, fileName, XLSX_MIME_TYPE);
 
-  return fileName;
+  return { fileName, saved };
 }

@@ -1,6 +1,9 @@
+import { saveFile } from '../platform.js';
+
 const BACKUP_APP_NAME = 'pdf-reader';
 const BACKUP_SCHEMA_VERSION = 1;
 const MAX_BACKUP_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
+const JSON_MIME_TYPE = 'application/json;charset=utf-8';
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -15,23 +18,6 @@ function formatDateYyyyMmDd(date = new Date()) {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}${month}${day}`;
-}
-
-function triggerJsonDownload(jsonText, fileName) {
-  const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-  const objectUrl = URL.createObjectURL(blob);
-  const linkEl = document.createElement('a');
-  linkEl.href = objectUrl;
-  linkEl.download = fileName;
-  linkEl.hidden = true;
-
-  document.body.append(linkEl);
-  linkEl.click();
-  linkEl.remove();
-
-  setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
-  }, 1000);
 }
 
 // Chuẩn hóa bản ghi từ đang có trong IndexedDB trước khi ghi ra file sao lưu
@@ -168,8 +154,8 @@ function validateAndPickImportedWord(raw, index) {
   };
 }
 
-// Tạo và tải xuống file JSON sao lưu toàn bộ từ của mọi PDF
-export function exportBackupToJson(rawWords) {
+// Tạo và xuất file JSON sao lưu toàn bộ từ của mọi PDF
+export async function exportBackupToJson(rawWords) {
   const words = (Array.isArray(rawWords) ? rawWords : [])
     .map(sanitizeWordForExport)
     .filter(Boolean)
@@ -183,9 +169,10 @@ export function exportBackupToJson(rawWords) {
   };
 
   const fileName = `tu-vung-backup-${formatDateYyyyMmDd(new Date())}.json`;
-  triggerJsonDownload(JSON.stringify(payload, null, 2), fileName);
+  const jsonBlob = new Blob([JSON.stringify(payload, null, 2)], { type: JSON_MIME_TYPE });
+  const saved = await saveFile(jsonBlob, fileName, JSON_MIME_TYPE);
 
-  return { fileName, count: words.length };
+  return { fileName, count: words.length, saved };
 }
 
 // Đọc và kiểm tra toàn bộ cấu trúc file sao lưu trước khi cho phép nhập vào IndexedDB

@@ -8,10 +8,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout android branch
+      - name: Checkout branch
         uses: actions/checkout@v4
-        with:
-          ref: android
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

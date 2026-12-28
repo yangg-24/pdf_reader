@@ -62,6 +62,20 @@ function createInlineInput({
     event.stopPropagation();
   });
 
+  // Khi bàn phím ảo hiện lên, đợi layout ổn định rồi cuộn ô đang gõ vào vùng nhìn thấy
+  inputEl.addEventListener('focus', () => {
+    requestAnimationFrame(() => {
+      if (document.activeElement === inputEl) {
+        inputEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+    setTimeout(() => {
+      if (document.activeElement === inputEl) {
+        inputEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }, 220);
+  });
+
   inputEl.addEventListener('keydown', (event) => {
     // Chặn nổi bọt để gõ chữ (nhất là phím W) trong ô nhập không bật/tắt bảng từ
     event.stopPropagation();

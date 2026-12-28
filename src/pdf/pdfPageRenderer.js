@@ -25,6 +25,24 @@ function buildPageText(textContent) {
   return result.normalize('NFC');
 }
 
+// Tính kích thước hiển thị và tỷ lệ render vừa chiều rộng vùng xem
+export function computePageViewport(page, baseScale, { zoom = 1, maxWidth = 0 } = {}) {
+  const unscaledViewport = page.getViewport({ scale: 1 });
+  let effectiveBaseScale = baseScale;
+  if (maxWidth > 0 && unscaledViewport.width > 0) {
+    const fitWidthScale = Math.max(0.2, maxWidth / unscaledViewport.width);
+    effectiveBaseScale = Math.min(baseScale, fitWidthScale);
+  }
+  const renderScale = effectiveBaseScale * zoom;
+  const viewport = page.getViewport({ scale: renderScale });
+  return {
+    viewport,
+    renderScale,
+    cssWidth: Math.floor(viewport.width),
+    cssHeight: Math.floor(viewport.height),
+  };
+}
+
 // Tạo bộ vẽ trang PDF quản lý đồng bộ cả canvas (HiDPI) lẫn text layer
 export function createPdfPageRenderer({
   pageContainer,
@@ -112,18 +130,12 @@ export function createPdfPageRenderer({
     }
 
     // Nếu vùng xem hẹp hơn kích thước 100%, tự co scale cơ sở cho vừa chiều rộng mới
-    const unscaledViewport = page.getViewport({ scale: 1 });
-    let effectiveBaseScale = baseScale;
-    if (maxWidth > 0 && unscaledViewport.width > 0) {
-      const fitWidthScale = Math.max(0.2, maxWidth / unscaledViewport.width);
-      effectiveBaseScale = Math.min(baseScale, fitWidthScale);
-    }
-    const renderScale = effectiveBaseScale * zoom;
-
-    const viewport = page.getViewport({ scale: renderScale });
+    const { viewport, renderScale, cssWidth, cssHeight } = computePageViewport(
+      page,
+      baseScale,
+      { zoom, maxWidth }
+    );
     const outputScale = window.devicePixelRatio || 1;
-    const cssWidth = Math.floor(viewport.width);
-    const cssHeight = Math.floor(viewport.height);
 
     // Đồng bộ kích thước khung trang, số trang và biến --total-scale-factor cho CSS của TextLayer
     pageContainer.dataset.pageNumber = String(pageNumber);
