@@ -172,6 +172,9 @@ function updateToolbar() {
   nextPageBtn.disabled = !hasDoc || state.currentPage >= state.totalPages;
   zoomOutBtn.disabled = !hasDoc || state.zoom <= MIN_ZOOM;
   zoomInBtn.disabled = !hasDoc || state.zoom >= MAX_ZOOM;
+
+  // Khi zoom <= 1.01 chỉ cho cuộn dọc native để vuốt ngang lật trang mượt trên cảm ứng
+  viewerContainerEl.classList.toggle('is-zoomed', state.zoom > 1.01);
 }
 
 // Giải phóng tài liệu PDF cũ qua loadingTask.destroy() (PDFDocumentProxy không có hàm destroy)
@@ -352,12 +355,19 @@ const pageFlipController = createPageFlipController({
       pinchZoomController.isPinching() ||
       isEditableTarget(document.activeElement),
   }),
-  onFlipToPage: (targetPage) => {
+  onCommitPage: (targetPage) => {
     if (!state.pdfDocument || targetPage < 1 || targetPage > state.totalPages) {
-      return Promise.resolve();
+      return;
     }
     state.currentPage = targetPage;
+    updateToolbar();
     scheduleSaveReadingProgress();
+  },
+  onRenderRealPage: (targetPage) => {
+    if (!state.pdfDocument || targetPage < 1 || targetPage > state.totalPages) {
+      return Promise.resolve(false);
+    }
+    state.currentPage = targetPage;
     return renderCurrentPage(activeLoadId, { isFromFlip: true });
   },
 });
@@ -368,7 +378,7 @@ async function renderCurrentPage(
 ) {
   const targetDocument = state.pdfDocument;
   if (!targetDocument) {
-    return;
+    return false;
   }
 
   pinchZoomController?.cancelPinch();
@@ -399,7 +409,7 @@ async function renderCurrentPage(
       expectedLoadId !== activeLoadId ||
       state.pdfDocument !== targetDocument
     ) {
-      return;
+      return false;
     }
 
     state.currentRenderScale = result.renderScale;
@@ -439,6 +449,7 @@ async function renderCurrentPage(
     } else {
       hideBanner();
     }
+    return true;
   } catch (error) {
     // Bỏ qua lỗi hủy render chủ động
     if (
@@ -447,15 +458,16 @@ async function renderCurrentPage(
       error?.name === 'RenderingCancelledException' ||
       error?.name === 'AbortException'
     ) {
-      return;
+      return false;
     }
     if (expectedLoadId !== activeLoadId || state.pdfDocument !== targetDocument) {
-      return;
+      return false;
     }
     pageRenderer.clear();
     highlightLayer.clear();
     pdfPageEl.hidden = true;
     showBanner('Không thể hiển thị trang PDF này. File có thể bị lỗi.', 'error');
+    return false;
   } finally {
     if (expectedLoadId === activeLoadId) {
       state.isRendering = false;

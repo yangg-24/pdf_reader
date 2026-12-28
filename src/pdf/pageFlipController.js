@@ -1,28 +1,67 @@
 import { PageFlip } from 'page-flip';
 import { computePageViewport } from './pdfPageRenderer.js';
 
+// Tham số hiệu ứng lật trang (có thể tự chỉnh tại đây)
+const FLIP_DURATION_MS = 650;
+const MAX_SHADOW_OPACITY = 0.3;
+
+// Tham số cử chỉ chạm/vuốt
 const EDGE_ZONE_RATIO = 0.15;
 const TAP_MAX_DURATION_MS = 280;
 const TAP_MAX_DISTANCE_PX = 12;
 const SWIPE_START_DISTANCE_PX = 14;
+const SWIPE_HORIZONTAL_RATIO = 1.15;
 const FAST_SWIPE_MAX_DURATION_MS = 260;
 const FAST_SWIPE_MIN_DISTANCE_PX = 28;
 const LONG_PRESS_CANCEL_MS = 380;
 const MAX_SNAPSHOT_WIDTH_PX = 1400;
-const FLIP_DURATION_MS = 480;
 
-// Chuyển canvas thành ObjectURL (JPEG) để nhẹ bộ nhớ hơn chuỗi base64
+// Giải mã sẵn ảnh để khi đưa vào hiệu ứng lật không bị khựng hoặc chớp trắng
+async function decodeImageUrl(url) {
+  const img = new Image();
+  img.decoding = 'sync';
+  img.src = url;
+  if (typeof img.decode === 'function') {
+    try {
+      await img.decode();
+      return img;
+    } catch {
+      // Fallback sang sự kiện load/error nếu WebView không decode được promise
+    }
+  }
+  await new Promise((resolve) => {
+    if (img.complete) {
+      resolve();
+      return;
+    }
+    img.onload = resolve;
+    img.onerror = resolve;
+  });
+  return img;
+}
+
+// Chuyển canvas thành ObjectURL (JPEG) và decode sẵn trước khi lưu cache
 function canvasToImageEntry(canvas, width, height, scaleKey) {
   return new Promise((resolve) => {
+    const finishWithUrl = async (url, isObjectUrl) => {
+      try {
+        const decodedImg = await decodeImageUrl(url);
+        resolve({ url, width, height, scaleKey, isObjectUrl, decodedImg });
+      } catch {
+        if (isObjectUrl) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // Bỏ qua nếu URL đã thu hồi
+          }
+        }
+        resolve(null);
+      }
+    };
+
     const fallbackDataUrl = () => {
       try {
-        resolve({
-          url: canvas.toDataURL('image/jpeg', 0.9),
-          width,
-          height,
-          scaleKey,
-          isObjectUrl: false,
-        });
+        void finishWithUrl(canvas.toDataURL('image/jpeg', 0.9), false);
       } catch {
         resolve(null);
       }
@@ -39,13 +78,7 @@ function canvasToImageEntry(canvas, width, height, scaleKey) {
           fallbackDataUrl();
           return;
         }
-        resolve({
-          url: URL.createObjectURL(blob),
-          width,
-          height,
-          scaleKey,
-          isObjectUrl: true,
-        });
+        void finishWithUrl(URL.createObjectURL(blob), true);
       },
       'image/jpeg',
       0.9
@@ -54,6 +87,10 @@ function canvasToImageEntry(canvas, width, height, scaleKey) {
 }
 
 function revokeImageEntry(entry) {
+  if (entry?.decodedImg) {
+    entry.decodedImg.src = '';
+    entry.decodedImg = null;
+  }
   if (entry?.isObjectUrl && entry.url) {
     try {
       URL.revokeObjectURL(entry.url);
@@ -63,7 +100,7 @@ function revokeImageEntry(entry) {
   }
 }
 
-// Quản lý lật trang bằng StPageFlip (chỉ 1 trang, cache ảnh [trước, hiện tại, sau], chạm/vuốt mép 15%)
+// Quản lý lật trang bằng StPageFlip (chỉ 1 trang, cache ảnh [trước, hiện tại, sau])
 export function createPageFlipController({
   viewerContainerEl,
   pageContainerEl,
@@ -72,27 +109,35 @@ export function createPageFlipController({
   flipBookEl,
   baseScale,
   getContext,
-  onFlipToPage,
+  onCommitPage,
+  onRenderRealPage,
 }) {
   let pageFlip = null;
   let suppressFlipEvents = false;
   let isAnimating = false;
   let isRealRendering = false;
-  let flipSeq = 0;
+  let isPreparingFlip = false;
+  let flipToken = 0;
   let preRenderSeq = 0;
+
   let currentWindowPages = [];
-  let currentCenterPage = 0;
+  let visualStagePage = 0;
+  let lastRenderedRealPage = 0;
+  let desiredPage = 0;
+  let animTargetPage = null;
+  let pendingRealPage = null;
+
   let bookWidth = 0;
   let bookHeight = 0;
   let currentScaleKey = '';
 
-  // Chỉ giữ ảnh của tối đa 3 trang [current - 1, current, current + 1]
+  // Chỉ giữ ảnh đã decode của tối đa 3 trang [current - 1, current, current + 1]
   const imageCache = new Map();
   const pendingImagePromises = new Map();
   const pageElementsByNumber = new Map();
   let preRenderTimerId = null;
 
-  // Theo dõi con trỏ cho cử chỉ chạm/vuốt mép 15%
+  // Theo dõi con trỏ cho cử chỉ vuốt toàn trang và chạm mép 15%
   const activePointerIds = new Set();
   let gesture = null;
 
@@ -100,8 +145,8 @@ export function createPageFlipController({
     return `${width}x${height}`;
   }
 
-  function evictOutsideWindow(centerPage) {
-    const keep = new Set([centerPage - 1, centerPage, centerPage + 1]);
+  function evictOutsideWindow(centerPage, extraKeep = []) {
+    const keep = new Set([centerPage - 1, centerPage, centerPage + 1, ...extraKeep]);
     for (const [pageNum, entry] of imageCache.entries()) {
       if (!keep.has(pageNum)) {
         imageCache.delete(pageNum);
@@ -123,6 +168,11 @@ export function createPageFlipController({
     imageCache.clear();
   }
 
+  function hasReadyImage(pageNum) {
+    const entry = imageCache.get(pageNum);
+    return Boolean(entry && entry.scaleKey === currentScaleKey);
+  }
+
   function updateSlotElement(pageNum) {
     const slot = pageElementsByNumber.get(pageNum);
     if (!slot) {
@@ -130,18 +180,10 @@ export function createPageFlipController({
     }
     const entry = imageCache.get(pageNum);
     const imgEl = slot.querySelector('.flip-page-img');
-    const placeholderEl = slot.querySelector('.flip-page-placeholder');
     if (entry && entry.scaleKey === currentScaleKey && imgEl) {
       if (imgEl.src !== entry.url) {
         imgEl.src = entry.url;
       }
-      imgEl.hidden = false;
-      if (placeholderEl) {
-        placeholderEl.hidden = true;
-      }
-    } else if (imgEl && placeholderEl) {
-      imgEl.hidden = true;
-      placeholderEl.hidden = false;
     }
   }
 
@@ -154,19 +196,14 @@ export function createPageFlipController({
     imgEl.className = 'flip-page-img';
     imgEl.alt = '';
     imgEl.draggable = false;
-    imgEl.hidden = true;
 
-    const placeholderEl = document.createElement('div');
-    placeholderEl.className = 'flip-page-placeholder';
-    placeholderEl.textContent = `Trang ${pageNum}`;
-
-    pageEl.append(imgEl, placeholderEl);
+    pageEl.append(imgEl);
     pageElementsByNumber.set(pageNum, pageEl);
     updateSlotElement(pageNum);
     return pageEl;
   }
 
-  // Chụp nhanh canvas đang hiển thị sang ảnh nền trắng để bắt đầu lật không bị chậm
+  // Chụp nhanh canvas đang hiển thị sang ảnh nền trắng (chỉ khi đúng trang thật và không đang vẽ)
   async function captureCurrentCanvasSnapshot(pageNum, width, height, scaleKey) {
     if (
       !canvasEl ||
@@ -206,6 +243,10 @@ export function createPageFlipController({
     if (!entry) {
       return null;
     }
+    if (scaleKey !== currentScaleKey) {
+      revokeImageEntry(entry);
+      return null;
+    }
 
     const prev = imageCache.get(pageNum);
     if (prev && prev !== entry) {
@@ -216,8 +257,11 @@ export function createPageFlipController({
     return entry;
   }
 
-  // Dựng ảnh trang PDF ở nền (chỉ dùng cho trang trước/sau hoặc trang đích khi lật nhanh)
-  async function ensurePageImage(pageNum, { expectedScaleKey = currentScaleKey, expectedSeq = preRenderSeq } = {}) {
+  // Dựng ảnh trang PDF ở nền và decode sẵn trước khi dùng
+  async function ensurePageImage(
+    pageNum,
+    { expectedScaleKey = currentScaleKey, expectedSeq = preRenderSeq, allowWhenAnimating = false } = {}
+  ) {
     const ctxInfo = getContext();
     const { pdfDocument, totalPages, zoom, maxWidth } = ctxInfo;
     if (!pdfDocument || pageNum < 1 || pageNum > totalPages) {
@@ -237,7 +281,12 @@ export function createPageFlipController({
     const task = (async () => {
       try {
         const page = await pdfDocument.getPage(pageNum);
-        if (expectedSeq !== preRenderSeq || expectedScaleKey !== currentScaleKey || pdfDocument.loadingTask?.destroyed) {
+        if (
+          (!allowWhenAnimating && isAnimating) ||
+          expectedSeq !== preRenderSeq ||
+          expectedScaleKey !== currentScaleKey ||
+          pdfDocument.loadingTask?.destroyed
+        ) {
           return null;
         }
 
@@ -267,7 +316,11 @@ export function createPageFlipController({
           ctx.fillRect(0, 0, offscreen.width, offscreen.height);
           await page.render({ canvasContext: ctx, viewport: bitmapViewport }).promise;
 
-          if (expectedSeq !== preRenderSeq || expectedScaleKey !== currentScaleKey || pdfDocument.loadingTask?.destroyed) {
+          if (
+            expectedSeq !== preRenderSeq ||
+            expectedScaleKey !== currentScaleKey ||
+            pdfDocument.loadingTask?.destroyed
+          ) {
             return null;
           }
 
@@ -323,16 +376,22 @@ export function createPageFlipController({
       neighbors.push(centerPage - 1);
     }
 
-    // Dựng tuần tự từng trang lân cận để không tranh CPU với thao tác đọc hiện tại
+    // Chỉ dựng sẵn khi trang đang đứng yên để không tranh tài nguyên với hiệu ứng lật
     preRenderTimerId = setTimeout(async () => {
       preRenderTimerId = null;
       for (const pageNum of neighbors) {
-        if (seq !== preRenderSeq || scaleKey !== currentScaleKey || isAnimating) {
+        if (
+          seq !== preRenderSeq ||
+          scaleKey !== currentScaleKey ||
+          isAnimating ||
+          isRealRendering ||
+          isPreparingFlip
+        ) {
           break;
         }
         await ensurePageImage(pageNum, { expectedScaleKey: scaleKey, expectedSeq: seq });
       }
-    }, 60);
+    }, 50);
   }
 
   function computeWindow(centerPage, totalPages) {
@@ -373,15 +432,12 @@ export function createPageFlipController({
     }
   }
 
-  function mountWindow(centerPage, totalPages, width, height) {
-    if (width <= 0 || height <= 0 || totalPages < 2) {
+  function mountPages(pages, activeIndex, width, height) {
+    if (width <= 0 || height <= 0 || pages.length < 2) {
       return;
     }
 
-    const { pages, activeIndex } = computeWindow(centerPage, totalPages);
     currentWindowPages = pages;
-    currentCenterPage = centerPage;
-
     pageElementsByNumber.clear();
     const elements = pages.map((pageNum) => createPageSlotElement(pageNum));
 
@@ -403,7 +459,7 @@ export function createPageFlipController({
           showCover: false,
           autoSize: false,
           drawShadow: true,
-          maxShadowOpacity: 0.45,
+          maxShadowOpacity: MAX_SHADOW_OPACITY,
           flippingTime: FLIP_DURATION_MS,
           useMouseEvents: false,
           disableFlipByClick: false,
@@ -420,7 +476,7 @@ export function createPageFlipController({
             isAnimating = true;
           } else if (stateValue === 'read') {
             isAnimating = false;
-            maybeFinishFlip();
+            void handleAnimationSettled();
           }
         });
 
@@ -431,21 +487,18 @@ export function createPageFlipController({
           const newIndex = event?.data;
           const flippedPage = currentWindowPages[newIndex];
           const ctxInfo = getContext();
-          // Trường hợp kéo tay quá 50% rồi thả: cập nhật trang mới và render trang thật bên dưới
           if (
             Number.isInteger(flippedPage) &&
             flippedPage >= 1 &&
-            flippedPage <= ctxInfo.totalPages &&
-            flippedPage !== ctxInfo.currentPage
+            flippedPage <= ctxInfo.totalPages
           ) {
-            const mySeq = ++flipSeq;
-            isRealRendering = true;
-            Promise.resolve(onFlipToPage(flippedPage)).finally(() => {
-              if (mySeq === flipSeq) {
-                isRealRendering = false;
-                maybeFinishFlip();
-              }
-            });
+            visualStagePage = flippedPage;
+            // Khi kéo tay quá nửa rồi thả: chỉ ghi nhận trang mới ở đây, chờ dừng hẳn mới vẽ trang thật
+            if (animTargetPage === null && flippedPage !== lastRenderedRealPage) {
+              desiredPage = flippedPage;
+              pendingRealPage = flippedPage;
+              onCommitPage?.(flippedPage);
+            }
           }
         });
 
@@ -474,26 +527,61 @@ export function createPageFlipController({
     }
   }
 
-  function maybeFinishFlip() {
-    if (isAnimating || isRealRendering) {
-      return;
-    }
-
+  function settleIdleOverlay(pageToShow) {
+    const { pdfDocument, totalPages } = getContext();
     flipStageEl.classList.remove('is-active');
-
-    const { pdfDocument, currentPage, totalPages } = getContext();
-    if (!pdfDocument || totalPages < 2 || currentPage < 1) {
+    if (!pdfDocument || totalPages < 2 || pageToShow < 1) {
       return;
     }
-
-    evictOutsideWindow(currentPage);
-    if (bookWidth > 0 && bookHeight > 0 && currentCenterPage !== currentPage) {
-      mountWindow(currentPage, totalPages, bookWidth, bookHeight);
+    visualStagePage = pageToShow;
+    evictOutsideWindow(pageToShow);
+    if (bookWidth > 0 && bookHeight > 0) {
+      const { pages, activeIndex } = computeWindow(pageToShow, totalPages);
+      mountPages(pages, activeIndex, bookWidth, bookHeight);
     }
-    schedulePreRenderNeighbors(currentPage);
+    schedulePreRenderNeighbors(pageToShow);
   }
 
-  // Gọi sau khi render trang thật xong ở main.js (lần mở sách, zoom, xoay màn hình, nhảy trang)
+  // Chỉ gọi sau khi hiệu ứng lật bằng ảnh đã dừng hẳn: vẽ trang thật rồi mới ẩn ảnh che
+  async function handleAnimationSettled() {
+    if (isAnimating || isPreparingFlip) {
+      return;
+    }
+
+    const myToken = flipToken;
+    const targetToRender = pendingRealPage ?? animTargetPage;
+    animTargetPage = null;
+
+    if (targetToRender === null || targetToRender === lastRenderedRealPage) {
+      pendingRealPage = null;
+      const settledPage = targetToRender ?? lastRenderedRealPage;
+      settleIdleOverlay(settledPage);
+      return;
+    }
+
+    // Giữ nguyên ảnh trang đích che phía trên cho tới khi trang thật vẽ xong
+    flipStageEl.classList.add('is-active');
+    isRealRendering = true;
+
+    let renderedOk = false;
+    try {
+      const result = await onRenderRealPage?.(targetToRender);
+      renderedOk = result !== false;
+    } finally {
+      if (myToken === flipToken) {
+        isRealRendering = false;
+        if (renderedOk) {
+          lastRenderedRealPage = targetToRender;
+          pendingRealPage = null;
+        }
+        if (!isAnimating && !isPreparingFlip) {
+          settleIdleOverlay(lastRenderedRealPage || targetToRender);
+        }
+      }
+    }
+  }
+
+  // Gọi sau khi render trang thật xong từ main.js (mở sách, zoom, xoay màn hình, nhảy trang)
   function syncCurrentPage({ page, totalPages, width, height, isFromFlip = false }) {
     if (isFromFlip) {
       return;
@@ -507,9 +595,17 @@ export function createPageFlipController({
       clearImageCache();
     }
 
-    finishAnimationQuietly();
+    flipToken += 1;
+    isPreparingFlip = false;
     isRealRendering = false;
+    animTargetPage = null;
+    pendingRealPage = null;
+    finishAnimationQuietly();
     flipStageEl.classList.remove('is-active');
+
+    visualStagePage = page;
+    lastRenderedRealPage = page;
+    desiredPage = page;
 
     if (totalPages < 2) {
       evictOutsideWindow(page);
@@ -518,48 +614,75 @@ export function createPageFlipController({
 
     applyBookDimensions(width, height);
     evictOutsideWindow(page);
-    void captureCurrentCanvasSnapshot(page, width, height, currentScaleKey);
-    mountWindow(page, totalPages, width, height);
+
+    const { pages, activeIndex } = computeWindow(page, totalPages);
+    const scaleKey = currentScaleKey;
+    void captureCurrentCanvasSnapshot(page, width, height, scaleKey).then(() => {
+      if (!isAnimating && !isPreparingFlip && !isRealRendering && visualStagePage === page) {
+        mountPages(pages, activeIndex, width, height);
+        schedulePreRenderNeighbors(page);
+      }
+    });
+    mountPages(pages, activeIndex, width, height);
     schedulePreRenderNeighbors(page);
   }
 
-  function prepareBeforeFlip(fromPage, totalPages) {
-    const width = pageContainerEl.clientWidth || bookWidth;
-    const height = pageContainerEl.clientHeight || bookHeight;
-    if (width <= 0 || height <= 0) {
-      return false;
-    }
-
-    const scaleChanged = makeScaleKey(width, height) !== currentScaleKey;
-    if (scaleChanged) {
+  // Đợi đủ ảnh đã decode cho cả trang xuất phát và trang đích trước khi bắt đầu lật
+  async function ensurePairReady(fromPage, targetPage, width, height, myToken) {
+    const scaleKey = makeScaleKey(width, height);
+    if (scaleKey !== currentScaleKey) {
       clearImageCache();
       applyBookDimensions(width, height);
     }
 
-    // Dừng animation cũ nếu người dùng lật liên tiếp trước khi hiệu ứng trước kịp kết thúc
-    if (isAnimating) {
-      finishAnimationQuietly();
-    }
-
-    // Chụp ngay canvas trang hiện tại nếu khớp trang thật, nếu không thì dựng ảnh trang
-    if (!imageCache.has(fromPage)) {
-      if (pageContainerEl.dataset.pageNumber === String(fromPage) && !getContext().isRendering?.()) {
-        void captureCurrentCanvasSnapshot(fromPage, width, height, currentScaleKey);
-      } else {
-        void ensurePageImage(fromPage, { expectedScaleKey: currentScaleKey, expectedSeq: preRenderSeq });
+    const loadSingle = (pageNum) => {
+      if (hasReadyImage(pageNum)) {
+        return Promise.resolve(imageCache.get(pageNum));
       }
-    }
+      if (
+        pageContainerEl.dataset.pageNumber === String(pageNum) &&
+        !getContext().isRendering?.()
+      ) {
+        return captureCurrentCanvasSnapshot(pageNum, width, height, currentScaleKey).then(
+          (entry) =>
+            entry ||
+            ensurePageImage(pageNum, {
+              expectedScaleKey: currentScaleKey,
+              expectedSeq: preRenderSeq,
+              allowWhenAnimating: true,
+            })
+        );
+      }
+      return ensurePageImage(pageNum, {
+        expectedScaleKey: currentScaleKey,
+        expectedSeq: preRenderSeq,
+        allowWhenAnimating: true,
+      });
+    };
 
-    // Luôn đặt window đúng quanh trang xuất phát fromPage trước khi flipNext/flipPrev
-    if (
-      !pageFlip ||
-      currentCenterPage !== fromPage ||
-      pageFlip.getCurrentPageIndex() !== currentWindowPages.indexOf(fromPage)
-    ) {
-      mountWindow(fromPage, totalPages, width, height);
-    }
+    const [fromEntry, targetEntry] = await Promise.all([
+      loadSingle(fromPage),
+      loadSingle(targetPage),
+    ]);
 
-    return true;
+    if (myToken !== flipToken) {
+      return false;
+    }
+    return Boolean(fromEntry && targetEntry);
+  }
+
+  function mountForFlip(fromPage, targetPage, totalPages, width, height) {
+    if (Math.abs(targetPage - fromPage) === 1) {
+      const { pages, activeIndex } = computeWindow(fromPage, totalPages);
+      mountPages(pages, activeIndex, width, height);
+      return;
+    }
+    // Lật liên tiếp nhảy nhiều trang: ghép trực tiếp [trang đang hiện, trang đích]
+    if (targetPage > fromPage) {
+      mountPages([fromPage, targetPage], 0, width, height);
+    } else {
+      mountPages([targetPage, fromPage], 1, width, height);
+    }
   }
 
   function flipBy(delta, corner = 'top') {
@@ -569,50 +692,96 @@ export function createPageFlipController({
       return false;
     }
 
-    const targetPage = currentPage + delta;
+    const basePage = isAnimating || isPreparingFlip || isRealRendering ? desiredPage || currentPage : currentPage;
+    const targetPage = basePage + delta;
     if (targetPage < 1 || targetPage > totalPages) {
       return false;
     }
 
-    if (!prepareBeforeFlip(currentPage, totalPages)) {
+    const width = pageContainerEl.clientWidth || bookWidth;
+    const height = pageContainerEl.clientHeight || bookHeight;
+    if (width <= 0 || height <= 0) {
       return false;
     }
 
-    const mySeq = ++flipSeq;
-    const scaleKey = currentScaleKey;
-    if (!imageCache.has(targetPage)) {
-      void ensurePageImage(targetPage, { expectedScaleKey: scaleKey, expectedSeq: preRenderSeq });
+    const myToken = ++flipToken;
+    desiredPage = targetPage;
+    onCommitPage?.(targetPage);
+
+    // Hủy animation đang chạy để lật tiếp về đúng trang đích mới nhất
+    const fromPage =
+      hasReadyImage(visualStagePage) ? visualStagePage : lastRenderedRealPage || currentPage;
+
+    if (isAnimating) {
+      finishAnimationQuietly();
+    }
+    isRealRendering = false;
+    pendingRealPage = targetPage;
+    animTargetPage = targetPage;
+
+    if (fromPage === targetPage) {
+      void handleAnimationSettled();
+      return true;
     }
 
-    flipStageEl.classList.add('is-active');
-    isAnimating = true;
-    isRealRendering = true;
+    // Nếu ảnh nguồn và ảnh đích đã decode sẵn thì lật ngay, không chờ microtask
+    if (
+      makeScaleKey(width, height) === currentScaleKey &&
+      hasReadyImage(fromPage) &&
+      hasReadyImage(targetPage)
+    ) {
+      isPreparingFlip = false;
+      evictOutsideWindow(targetPage, [fromPage]);
+      mountForFlip(fromPage, targetPage, totalPages, width, height);
+      flipStageEl.classList.add('is-active');
+      isAnimating = true;
+      if (targetPage > fromPage) {
+        pageFlip.flipNext(corner);
+      } else {
+        pageFlip.flipPrev(corner);
+      }
+      return true;
+    }
 
-    Promise.resolve(onFlipToPage(targetPage)).finally(() => {
-      if (mySeq === flipSeq) {
-        isRealRendering = false;
-        maybeFinishFlip();
+    // Ảnh đích chưa sẵn sàng: đợi dựng + decode xong rồi mới lật, không hiện ô "Trang N"
+    isPreparingFlip = true;
+    if (hasReadyImage(fromPage)) {
+      flipStageEl.classList.add('is-active');
+    }
+
+    void ensurePairReady(fromPage, targetPage, width, height, myToken).then((ready) => {
+      if (myToken !== flipToken) {
+        return;
+      }
+      isPreparingFlip = false;
+      if (!ready) {
+        // Fallback nếu không dựng được ảnh trang: vẽ thẳng trang thật, không kẹt UI
+        animTargetPage = null;
+        void handleAnimationSettled();
+        return;
+      }
+
+      evictOutsideWindow(targetPage, [fromPage]);
+      mountForFlip(fromPage, targetPage, totalPages, width, height);
+      flipStageEl.classList.add('is-active');
+      isAnimating = true;
+      if (targetPage > fromPage) {
+        pageFlip.flipNext(corner);
+      } else {
+        pageFlip.flipPrev(corner);
       }
     });
 
-    if (delta > 0) {
-      pageFlip.flipNext(corner);
-    } else {
-      pageFlip.flipPrev(corner);
-    }
     return true;
   }
 
-  // Kiểm tra các điều kiện KHÔNG được lật bằng chạm/vuốt mép
-  function isEdgeGestureBlocked() {
+  // Kiểm tra các điều kiện KHÔNG được lật bằng chạm/vuốt
+  function isGestureBlocked() {
     const ctxInfo = getContext();
     if (!ctxInfo.pdfDocument || ctxInfo.totalPages < 2 || ctxInfo.isBlocked?.()) {
       return true;
     }
     if (ctxInfo.zoom > 1.01) {
-      return true;
-    }
-    if (viewerContainerEl.scrollWidth > viewerContainerEl.clientWidth + 2) {
       return true;
     }
     const selection = window.getSelection();
@@ -653,15 +822,61 @@ export function createPageFlipController({
     return { x, y };
   }
 
+  function beginDrag(activeGesture, clientX, clientY) {
+    const { totalPages } = getContext();
+    const width = pageContainerEl.clientWidth || bookWidth;
+    const height = pageContainerEl.clientHeight || bookHeight;
+    if (width <= 0 || height <= 0) {
+      return false;
+    }
+
+    const fromPage = activeGesture.fromPage;
+    const { pages, activeIndex } = computeWindow(fromPage, totalPages);
+    mountPages(pages, activeIndex, width, height);
+
+    activeGesture.mode = 'dragging';
+    // Hủy kết quả render trang thật cũ nếu người dùng bắt đầu kéo trang tiếp ngay lập tức
+    if (isRealRendering) {
+      flipToken += 1;
+      isRealRendering = false;
+    }
+    flipStageEl.classList.add('is-active');
+    isAnimating = true;
+    animTargetPage = null;
+    pendingRealPage = null;
+    visualStagePage = fromPage;
+
+    pageFlip.startUserTouch(toBookPoint(activeGesture.startX, activeGesture.startY, activeGesture.dir));
+    pageFlip.userMove(toBookPoint(clientX, clientY), true);
+    return true;
+  }
+
   function cancelGesture() {
     if (!gesture) {
       return;
     }
-    if (gesture.mode === 'dragging' && pageFlip) {
-      finishAnimationQuietly();
-      flipStageEl.classList.remove('is-active');
-    }
+    const prevGesture = gesture;
     gesture = null;
+    if (prevGesture.mode === 'preparing') {
+      isPreparingFlip = false;
+      flipToken += 1;
+    }
+    if (prevGesture.mode === 'dragging' && pageFlip) {
+      finishAnimationQuietly();
+      if (!isRealRendering) {
+        flipStageEl.classList.remove('is-active');
+      }
+    }
+  }
+
+  function handleSelectionChange() {
+    if (!gesture || (gesture.mode !== 'pending' && gesture.mode !== 'preparing')) {
+      return;
+    }
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+      cancelGesture();
+    }
   }
 
   function handlePointerDown(event) {
@@ -677,17 +892,7 @@ export function createPageFlipController({
       return;
     }
 
-    if (isEdgeGestureBlocked()) {
-      return;
-    }
-
-    const dir = getEdgeDirection(event.clientX);
-    if (!dir) {
-      return;
-    }
-
-    const { currentPage, totalPages } = getContext();
-    if ((dir === 'prev' && currentPage <= 1) || (dir === 'next' && currentPage >= totalPages)) {
+    if (isGestureBlocked() || isPreparingFlip || isAnimating) {
       return;
     }
 
@@ -695,8 +900,12 @@ export function createPageFlipController({
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       startTime: Date.now(),
-      dir,
+      edgeDir: getEdgeDirection(event.clientX),
+      dir: null,
+      fromPage: visualStagePage || lastRenderedRealPage || getContext().currentPage,
       mode: 'pending',
     };
   }
@@ -706,10 +915,13 @@ export function createPageFlipController({
       return;
     }
 
-    if (activePointerIds.size > 1 || isEdgeGestureBlocked()) {
+    if (activePointerIds.size > 1 || isGestureBlocked()) {
       cancelGesture();
       return;
     }
+
+    gesture.lastX = event.clientX;
+    gesture.lastY = event.clientY;
 
     const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
@@ -717,37 +929,80 @@ export function createPageFlipController({
     if (gesture.mode === 'pending') {
       const elapsed = Date.now() - gesture.startTime;
 
-      // Cuộn dọc hoặc nhấn giữ để chọn chữ -> nhường lại cho trình duyệt
+      // Cuộn dọc hoặc đã qua thời gian nhấn giữ để chọn chữ -> nhường cho trình duyệt
       if (Math.abs(dy) > SWIPE_START_DISTANCE_PX && Math.abs(dy) > Math.abs(dx)) {
         gesture = null;
         return;
       }
-      if (elapsed > LONG_PRESS_CANCEL_MS && Math.hypot(dx, dy) < TAP_MAX_DISTANCE_PX) {
+      if (elapsed > LONG_PRESS_CANCEL_MS && Math.hypot(dx, dy) < SWIPE_START_DISTANCE_PX) {
         gesture = null;
         return;
       }
 
-      const isSwipingInward =
-        (gesture.dir === 'next' && dx < -SWIPE_START_DISTANCE_PX) ||
-        (gesture.dir === 'prev' && dx > SWIPE_START_DISTANCE_PX);
+      const isHorizontalDrag =
+        Math.abs(dx) > SWIPE_START_DISTANCE_PX && Math.abs(dx) > Math.abs(dy) * SWIPE_HORIZONTAL_RATIO;
 
-      if (isSwipingInward && Math.abs(dx) > Math.abs(dy) * 1.15) {
-        const { currentPage, totalPages } = getContext();
-        if (!prepareBeforeFlip(currentPage, totalPages)) {
-          gesture = null;
+      if (!isHorizontalDrag || elapsed > LONG_PRESS_CANCEL_MS) {
+        return;
+      }
+
+      const dir = dx < 0 ? 'next' : 'prev';
+      const { totalPages } = getContext();
+      const fromPage = gesture.fromPage;
+      const targetPage = dir === 'next' ? fromPage + 1 : fromPage - 1;
+      if (targetPage < 1 || targetPage > totalPages) {
+        gesture = null;
+        return;
+      }
+
+      const width = pageContainerEl.clientWidth || bookWidth;
+      const height = pageContainerEl.clientHeight || bookHeight;
+      if (width <= 0 || height <= 0) {
+        gesture = null;
+        return;
+      }
+
+      gesture.dir = dir;
+
+      if (
+        makeScaleKey(width, height) === currentScaleKey &&
+        hasReadyImage(fromPage) &&
+        hasReadyImage(targetPage)
+      ) {
+        beginDrag(gesture, event.clientX, event.clientY);
+        return;
+      }
+
+      // Chưa có ảnh đích đã decode: đợi sẵn sàng rồi mới kéo, không hiện ô "Trang N"
+      const activeGesture = gesture;
+      activeGesture.mode = 'preparing';
+      isPreparingFlip = true;
+      const myToken = ++flipToken;
+      activeGesture.prepareToken = myToken;
+
+      void ensurePairReady(fromPage, targetPage, width, height, myToken).then((ready) => {
+        if (myToken !== flipToken) {
           return;
         }
-        const targetPage = gesture.dir === 'next' ? currentPage + 1 : currentPage - 1;
-        if (!imageCache.has(targetPage)) {
-          void ensurePageImage(targetPage, { expectedScaleKey: currentScaleKey, expectedSeq: preRenderSeq });
+        isPreparingFlip = false;
+        if (!ready) {
+          if (gesture === activeGesture) {
+            gesture = null;
+          }
+          return;
         }
-
-        gesture.mode = 'dragging';
-        flipStageEl.classList.add('is-active');
-        isAnimating = true;
-        pageFlip.startUserTouch(toBookPoint(gesture.startX, gesture.startY, gesture.dir));
-        pageFlip.userMove(toBookPoint(event.clientX, event.clientY), true);
-      }
+        if (gesture === activeGesture && activeGesture.mode === 'preparing') {
+          if (isGestureBlocked() || activePointerIds.size > 1) {
+            gesture = null;
+            return;
+          }
+          beginDrag(activeGesture, activeGesture.lastX, activeGesture.lastY);
+        } else if (activeGesture.releasedWhilePreparing) {
+          const pageRect = pageContainerEl.getBoundingClientRect();
+          const corner = activeGesture.startY - pageRect.top < pageRect.height / 2 ? 'top' : 'bottom';
+          flipBy(dir === 'next' ? 1 : -1, corner);
+        }
+      });
       return;
     }
 
@@ -765,10 +1020,15 @@ export function createPageFlipController({
     const activeGesture = gesture;
     gesture = null;
 
-    if (isEdgeGestureBlocked()) {
-      if (activeGesture.mode === 'dragging') {
+    if (isGestureBlocked()) {
+      if (activeGesture.mode === 'preparing') {
+        isPreparingFlip = false;
+        flipToken += 1;
+      } else if (activeGesture.mode === 'dragging') {
         finishAnimationQuietly();
-        flipStageEl.classList.remove('is-active');
+        if (!isRealRendering) {
+          flipStageEl.classList.remove('is-active');
+        }
       }
       return;
     }
@@ -778,27 +1038,45 @@ export function createPageFlipController({
     const elapsed = Date.now() - activeGesture.startTime;
     const pageRect = pageContainerEl.getBoundingClientRect();
     const corner = activeGesture.startY - pageRect.top < pageRect.height / 2 ? 'top' : 'bottom';
-    const delta = activeGesture.dir === 'next' ? 1 : -1;
 
     if (activeGesture.mode === 'pending') {
-      if (elapsed <= TAP_MAX_DURATION_MS && Math.hypot(dx, dy) <= TAP_MAX_DISTANCE_PX) {
-        flipBy(delta, corner);
+      // Vẫn giữ chạm mép trái/phải 15% để lật (chạm giữa trang không lật)
+      if (
+        activeGesture.edgeDir &&
+        elapsed <= TAP_MAX_DURATION_MS &&
+        Math.hypot(dx, dy) <= TAP_MAX_DISTANCE_PX
+      ) {
+        flipBy(activeGesture.edgeDir === 'next' ? 1 : -1, corner);
+      }
+      return;
+    }
+
+    if (activeGesture.mode === 'preparing') {
+      const shouldCommit =
+        (elapsed <= FAST_SWIPE_MAX_DURATION_MS &&
+          ((activeGesture.dir === 'next' && dx < -FAST_SWIPE_MIN_DISTANCE_PX) ||
+            (activeGesture.dir === 'prev' && dx > FAST_SWIPE_MIN_DISTANCE_PX))) ||
+        (pageRect.width > 0 && Math.abs(dx) >= pageRect.width * 0.5);
+      if (shouldCommit) {
+        activeGesture.releasedWhilePreparing = true;
+      } else {
+        isPreparingFlip = false;
+        flipToken += 1;
       }
       return;
     }
 
     if (activeGesture.mode === 'dragging' && pageFlip) {
-      const endPoint = toBookPoint(event.clientX, event.clientY);
+      const delta = activeGesture.dir === 'next' ? 1 : -1;
       const isFastSwipe =
         elapsed <= FAST_SWIPE_MAX_DURATION_MS &&
         ((activeGesture.dir === 'next' && dx < -FAST_SWIPE_MIN_DISTANCE_PX) ||
           (activeGesture.dir === 'prev' && dx > FAST_SWIPE_MIN_DISTANCE_PX));
 
       if (isFastSwipe) {
-        pageFlip.userStop(endPoint, true);
         flipBy(delta, corner);
       } else {
-        pageFlip.userStop(endPoint, false);
+        pageFlip.userStop(toBookPoint(event.clientX, event.clientY), false);
       }
     }
   }
@@ -816,6 +1094,7 @@ export function createPageFlipController({
     }
   }
 
+  document.addEventListener('selectionchange', handleSelectionChange);
   viewerContainerEl.addEventListener('pointerdown', handlePointerDown);
   viewerContainerEl.addEventListener('touchmove', handleTouchMovePreventScroll, { passive: false });
   window.addEventListener('pointermove', handlePointerMove);
@@ -825,13 +1104,18 @@ export function createPageFlipController({
   function reset() {
     gesture = null;
     activePointerIds.clear();
-    flipSeq += 1;
+    flipToken += 1;
+    isPreparingFlip = false;
     isRealRendering = false;
+    animTargetPage = null;
+    pendingRealPage = null;
+    visualStagePage = 0;
+    lastRenderedRealPage = 0;
+    desiredPage = 0;
     finishAnimationQuietly();
     flipStageEl.classList.remove('is-active');
     clearImageCache();
     currentWindowPages = [];
-    currentCenterPage = 0;
   }
 
   return {

@@ -37,7 +37,9 @@ Tuần hiện tại: 8
 ## Tuần 8-9: lật trang
 - [x] Thử nghiệm trước: lật 10 trang PDF thật trên tablet (thử StPageFlip; hỏi tôi trước khi
       cài, kiểm tra giấy phép, ghim phiên bản)
-- [x] Khi đang lật hiện ảnh trang; khi dừng hiện trang thật có text layer và highlight
-- [x] Chạm hoặc kéo từ mép để lật, nhấn giữ để chọn chữ
-- [x] Chỉ dựng trang hiện tại và vài trang kế bên
+- [x] Khi đang lật hiện ảnh trang; khi dừng hiện trang thật có text layer và highlight (vẽ sau
+      khi hiệu ứng dừng, giữ ảnh che tới khi vẽ xong)
+- [x] Vuốt ở bất kỳ đâu trên trang (touch-action: pan-y khi zoom <= 1.01) hoặc chạm mép 15%
+      để lật, nhấn giữ để chọn chữ
+- [x] Chỉ dựng sẵn và decode ảnh trang trước, hiện tại, sau (flippingTime 650, maxShadowOpacity 0.3)
 Đạt khi: lật mượt, chọn chữ được sau khi lật. Không đạt thì dùng lật phẳng bằng CSS.
