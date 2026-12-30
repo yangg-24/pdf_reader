@@ -24,6 +24,11 @@ function formatProgressText(doc) {
   return `Trang ${page}`;
 }
 
+// Dùng chung logic chọn sách mở gần nhất cho cả "Tiếp tục đọc" (Thư viện) và "Đọc tiếp" (Mục tiêu đọc)
+export function getLatestOpenedBook(docs = []) {
+  return docs.find((doc) => doc.lastOpenedAt > 0 && doc.hasFile) || null;
+}
+
 export function createLibraryView({
   storageUsageEl,
   statusBannerEl,
@@ -258,7 +263,7 @@ export function createLibraryView({
     revokeCoverUrls();
     renderStorageUsage(storageEstimate);
 
-    const latestOpened = docs.find((doc) => doc.lastOpenedAt > 0 && doc.hasFile) || null;
+    const latestOpened = getLatestOpenedBook(docs);
     continueSlotEl.replaceChildren();
     if (latestOpened) {
       continueSlotEl.append(createContinueReadingCard(latestOpened));

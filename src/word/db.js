@@ -1,8 +1,10 @@
 const DB_NAME = 'pdf-reader';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const STORE_NAME = 'words';
 const DOCS_STORE_NAME = 'docs';
 const BOOK_FILES_STORE_NAME = 'bookFiles';
+const READING_DAILY_STORE_NAME = 'readingDaily';
+const APP_SETTINGS_STORE_NAME = 'appSettings';
 const DOC_ID_INDEX = 'docId';
 
 let dbPromise = null;
@@ -114,7 +116,7 @@ export async function getStorageEstimate() {
   }
 }
 
-// Mở kết nối IndexedDB "pdf-reader" (version 3); tạo an toàn từng store nếu chưa tồn tại
+// Mở kết nối IndexedDB "pdf-reader" (version 4); tạo an toàn từng store nếu chưa tồn tại
 function openDatabase() {
   if (dbPromise) {
     return dbPromise;
@@ -138,7 +140,7 @@ function openDatabase() {
       const db = request.result;
       let wordsStore;
 
-      // Giữ nguyên dữ liệu "words" và "docs" cũ: chỉ tạo store/index khi chưa có
+      // Giữ nguyên dữ liệu "words", "docs", "bookFiles" cũ: chỉ tạo store/index khi chưa có
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         wordsStore = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
       } else {
@@ -155,6 +157,15 @@ function openDatabase() {
 
       if (!db.objectStoreNames.contains(BOOK_FILES_STORE_NAME)) {
         db.createObjectStore(BOOK_FILES_STORE_NAME, { keyPath: 'docId' });
+      }
+
+      // Version 4: thêm store lưu lịch sử đọc theo ngày và cài đặt mục tiêu/nhắc giờ
+      if (!db.objectStoreNames.contains(READING_DAILY_STORE_NAME)) {
+        db.createObjectStore(READING_DAILY_STORE_NAME, { keyPath: 'dateKey' });
+      }
+
+      if (!db.objectStoreNames.contains(APP_SETTINGS_STORE_NAME)) {
+        db.createObjectStore(APP_SETTINGS_STORE_NAME, { keyPath: 'key' });
       }
     };
 
@@ -773,6 +784,212 @@ export async function deleteBook(docId, { deleteWords = false } = {}) {
 
     transaction.onabort = () => {
       fail(transaction.error, 'Giao dịch xóa sách bị hủy.');
+    };
+  });
+}
+
+// Đọc một giá trị cài đặt từ store "appSettings"
+export async function getAppSetting(key, fallbackValue = null) {
+  if (!key) {
+    return fallbackValue;
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(APP_SETTINGS_STORE_NAME, 'readonly');
+    const store = transaction.objectStore(APP_SETTINGS_STORE_NAME);
+    const request = store.get(key);
+
+    request.onsuccess = () => {
+      const record = request.result;
+      resolve(record && 'value' in record ? record.value : fallbackValue);
+    };
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể đọc cài đặt từ IndexedDB.'));
+    };
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc cài đặt bị hủy.'));
+    };
+  });
+}
+
+// Lưu một giá trị cài đặt vào store "appSettings"
+export async function setAppSetting(key, value) {
+  if (!key) {
+    return null;
+  }
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(APP_SETTINGS_STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(APP_SETTINGS_STORE_NAME);
+    const request = store.put({ key, value });
+
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể lưu cài đặt vào IndexedDB.'));
+    };
+    transaction.oncomplete = () => {
+      resolve(value);
+    };
+    transaction.onerror = () => {
+      reject(createDbError(transaction.error, 'Lỗi giao dịch lưu cài đặt.'));
+    };
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch lưu cài đặt bị hủy.'));
+    };
+  });
+}
+
+// Đọc toàn bộ lịch sử đọc theo ngày từ store "readingDaily"
+export async function getAllReadingDaily() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(READING_DAILY_STORE_NAME, 'readonly');
+    const store = transaction.objectStore(READING_DAILY_STORE_NAME);
+    const request = store.getAll();
+
+    request.onsuccess = () => {
+      resolve(Array.isArray(request.result) ? request.result : []);
+    };
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể đọc lịch sử đọc từ IndexedDB.'));
+    };
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc lịch sử đọc bị hủy.'));
+    };
+  });
+}
+
+// Cộng thêm số giây đọc cho từng ngày (dùng khi lưu định kỳ hoặc đọc qua nửa đêm)
+export async function addReadingSecondsBatch(entries, goalMinutes) {
+  const validEntries = Array.isArray(entries)
+    ? entries.filter((e) => e && typeof e.dateKey === 'string' && e.seconds > 0)
+    : [];
+  if (validEntries.length === 0) {
+    return [];
+  }
+  const safeGoal =
+    typeof goalMinutes === 'number' && Number.isFinite(goalMinutes) && goalMinutes >= 1
+      ? Math.round(goalMinutes)
+      : 10;
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(READING_DAILY_STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(READING_DAILY_STORE_NAME);
+    const updatedRecords = [];
+    let settled = false;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    for (const entry of validEntries) {
+      const getReq = store.get(entry.dateKey);
+      getReq.onsuccess = () => {
+        const existing = getReq.result;
+        const prevSeconds =
+          typeof existing?.seconds === 'number' && Number.isFinite(existing.seconds) && existing.seconds >= 0
+            ? existing.seconds
+            : 0;
+        // Giữ nguyên goalMinutes đã ghi của ngày nếu đã tồn tại để không làm đổi kết quả ngày cũ
+        const recordGoal =
+          typeof existing?.goalMinutes === 'number' && existing.goalMinutes >= 1
+            ? existing.goalMinutes
+            : safeGoal;
+        const nextSeconds = prevSeconds + Math.round(entry.seconds);
+        const achieved = Boolean(existing?.achieved) || nextSeconds >= recordGoal * 60;
+        const record = {
+          dateKey: entry.dateKey,
+          seconds: nextSeconds,
+          goalMinutes: recordGoal,
+          achieved,
+        };
+        updatedRecords.push(record);
+        const putReq = store.put(record);
+        putReq.onerror = () => {
+          fail(putReq.error, 'Không thể lưu thời gian đọc vào IndexedDB.');
+        };
+      };
+      getReq.onerror = () => {
+        fail(getReq.error, 'Không thể đọc bản ghi thời gian đọc.');
+      };
+    }
+
+    transaction.oncomplete = () => {
+      if (!settled) {
+        settled = true;
+        resolve(updatedRecords);
+      }
+    };
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch lưu thời gian đọc.');
+    };
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch lưu thời gian đọc bị hủy.');
+    };
+  });
+}
+
+// Cập nhật mục tiêu phút/ngày chỉ cho ngày hôm nay (không làm thay đổi kết quả các ngày đã qua)
+export async function updateTodayReadingGoal(todayKey, newGoalMinutes) {
+  const safeGoal = Math.max(1, Math.min(600, Math.round(newGoalMinutes)));
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([APP_SETTINGS_STORE_NAME, READING_DAILY_STORE_NAME], 'readwrite');
+    const settingsStore = transaction.objectStore(APP_SETTINGS_STORE_NAME);
+    const dailyStore = transaction.objectStore(READING_DAILY_STORE_NAME);
+    let updatedToday = null;
+    let settled = false;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    const putSettingReq = settingsStore.put({ key: 'readingGoal', value: { goalMinutes: safeGoal } });
+    putSettingReq.onerror = () => {
+      fail(putSettingReq.error, 'Không thể lưu mục tiêu đọc.');
+    };
+
+    const getTodayReq = dailyStore.get(todayKey);
+    getTodayReq.onsuccess = () => {
+      const existing = getTodayReq.result;
+      const seconds =
+        typeof existing?.seconds === 'number' && Number.isFinite(existing.seconds) && existing.seconds >= 0
+          ? existing.seconds
+          : 0;
+      updatedToday = {
+        dateKey: todayKey,
+        seconds,
+        goalMinutes: safeGoal,
+        achieved: seconds >= safeGoal * 60,
+      };
+      const putDailyReq = dailyStore.put(updatedToday);
+      putDailyReq.onerror = () => {
+        fail(putDailyReq.error, 'Không thể cập nhật mục tiêu ngày hôm nay.');
+      };
+    };
+    getTodayReq.onerror = () => {
+      fail(getTodayReq.error, 'Không thể đọc tiến độ ngày hôm nay.');
+    };
+
+    transaction.oncomplete = () => {
+      if (!settled) {
+        settled = true;
+        resolve({ goalMinutes: safeGoal, todayRecord: updatedToday });
+      }
+    };
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch cập nhật mục tiêu đọc.');
+    };
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch cập nhật mục tiêu đọc bị hủy.');
     };
   });
 }

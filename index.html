@@ -16,6 +16,9 @@
           <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
         </div>
         <div class="library-header-actions">
+          <button id="open-goals-btn" class="library-goals-btn" type="button" hidden>
+            Mục tiêu đọc
+          </button>
           <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
             Thêm sách
           </label>
@@ -144,6 +147,127 @@
           <button id="delete-book-cancel-btn" class="dialog-btn dialog-btn--cancel" type="button">
             Hủy
           </button>
+        </div>
+      </div>
+    </div>
+
+    <section id="goals-screen" class="goals-screen" aria-label="Mục tiêu đọc" hidden>
+      <header class="goals-header">
+        <button id="goals-back-btn" class="goals-back-btn" type="button">
+          ← Thư viện
+        </button>
+      </header>
+
+      <div class="goals-content">
+        <h1 class="goals-title">Mục tiêu đọc</h1>
+        <p class="goals-subtitle">Đọc mỗi ngày, theo dõi tiến độ và hoàn thành thêm nhiều sách.</p>
+
+        <div class="goals-arc-wrap">
+          <svg class="goals-arc-svg" viewBox="0 0 320 190" aria-hidden="true">
+            <path
+              class="goals-arc-track"
+              d="M 30 165 A 130 130 0 0 1 290 165"
+              fill="none"
+              stroke-width="10"
+              stroke-linecap="round"
+            />
+            <path
+              id="goals-arc-progress"
+              class="goals-arc-progress"
+              d="M 30 165 A 130 130 0 0 1 290 165"
+              fill="none"
+              stroke-width="10"
+              stroke-linecap="round"
+            />
+          </svg>
+
+          <div class="goals-arc-center">
+            <p class="goals-today-label">Hôm nay</p>
+            <div id="goals-check-badge" class="goals-check-badge" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12" />
+              </svg>
+            </div>
+            <p id="goals-minutes" class="goals-minutes">0 phút</p>
+            <p id="goals-meta" class="goals-meta">Mục tiêu: 10 phút/ngày</p>
+            <button id="goals-edit-btn" class="goals-edit-btn" type="button">
+              Chỉnh mục tiêu ›
+            </button>
+          </div>
+        </div>
+
+        <button id="goals-continue-btn" class="goals-continue-btn" type="button" hidden>
+          <span class="goals-continue-label">Đọc tiếp</span>
+          <span id="goals-continue-book-name" class="goals-continue-book-name"></span>
+        </button>
+
+        <div id="goals-week-row" class="goals-week-row" aria-label="Tiến độ trong tuần"></div>
+
+        <div class="goals-streak-box">
+          <p id="goals-streak-text" class="goals-streak-text">Chuỗi hiện tại: 0 ngày</p>
+          <p id="goals-record-text" class="goals-record-text">Kỷ lục: 0 ngày</p>
+        </div>
+
+        <section class="goals-reminder-card" aria-label="Nhắc giờ đọc">
+          <div class="goals-reminder-row">
+            <div>
+              <h2 class="goals-reminder-title">Nhắc giờ đọc hằng ngày</h2>
+              <p class="goals-reminder-hint">Chọn giờ nhắc để duy trì thói quen đọc mỗi ngày.</p>
+            </div>
+            <button
+              id="goals-reminder-toggle-btn"
+              class="goals-reminder-toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+            >
+              Đang tắt
+            </button>
+          </div>
+
+          <div class="goals-reminder-time-row">
+            <label class="goals-reminder-time-label" for="goals-reminder-time-input">Giờ nhắc</label>
+            <input id="goals-reminder-time-input" class="goals-reminder-time-input" type="time" value="20:00" />
+          </div>
+
+          <p id="goals-reminder-status" class="goals-reminder-status">Chưa bật nhắc giờ đọc hằng ngày.</p>
+
+          <div class="goals-reminder-actions">
+            <button id="goals-reminder-permission-btn" class="goals-reminder-action-btn" type="button" hidden>
+              Cấp quyền thông báo
+            </button>
+            <button id="goals-reminder-exact-btn" class="goals-reminder-action-btn" type="button" hidden>
+              Mở cài đặt nhắc đúng giờ
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <div
+      id="goal-edit-dialog"
+      class="dialog-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="goal-edit-title"
+      hidden
+    >
+      <div class="dialog-box goals-dialog-box">
+        <h2 id="goal-edit-title" class="dialog-title">Chỉnh mục tiêu hằng ngày</h2>
+        <p class="dialog-message">Số phút muốn đọc mỗi ngày (1–600). Thay đổi không ảnh hưởng kết quả các ngày đã qua.</p>
+        <div id="goal-preset-buttons" class="goal-preset-buttons">
+          <button type="button" class="goal-preset-btn" data-goal-preset="5">5 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="10">10 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="15">15 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="20">20 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="30">30 phút</button>
+        </div>
+        <label class="goal-input-label" for="goal-minutes-input">Hoặc nhập số phút</label>
+        <input id="goal-minutes-input" class="goal-minutes-input" type="number" min="1" max="600" step="1" value="10" />
+        <p id="goal-edit-error" class="goal-edit-error" hidden></p>
+        <div class="dialog-actions">
+          <button id="goal-save-btn" class="dialog-btn goals-dialog-save-btn" type="button">Lưu mục tiêu</button>
+          <button id="goal-cancel-btn" class="dialog-btn dialog-btn--cancel" type="button">Hủy</button>
         </div>
       </div>
     </div>

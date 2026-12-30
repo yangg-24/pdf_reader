@@ -139,10 +139,24 @@ export function registerAppPauseListener(onPause) {
 }
 
 /**
+ * Lắng nghe sự kiện app quay lại tiền cảnh trên Capacitor (Android/iOS).
+ */
+export function registerAppResumeListener(onResume) {
+  if (!Capacitor.isNativePlatform()) {
+    return null;
+  }
+
+  return App.addListener('resume', () => {
+    void onResume?.();
+  });
+}
+
+/**
  * Lắng nghe nút Back phần cứng/cử chỉ trên Android:
  * - Nếu hộp thoại đang mở: đóng hộp thoại.
  * - Nếu menu chọn chế độ đang mở: đóng menu.
  * - Nếu bảng từ đang mở: đóng bảng từ.
+ * - Nếu đang ở màn Mục tiêu đọc: về màn hình Thư viện.
  * - Nếu đang đọc sách: về màn hình Thư viện.
  * - Nếu đang ở Thư viện: thoát ứng dụng qua exitApp().
  */
@@ -153,6 +167,7 @@ export function registerAndroidBackButton({
   closeModeMenu,
   isWordPanelOpen,
   closeWordPanel,
+  isGoalsOpen,
   isReaderOpen,
   goToLibrary,
 }) {
@@ -176,7 +191,7 @@ export function registerAndroidBackButton({
       return;
     }
 
-    if (isReaderOpen?.()) {
+    if (isGoalsOpen?.() || isReaderOpen?.()) {
       void goToLibrary?.();
       return;
     }
