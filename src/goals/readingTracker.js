@@ -1,11 +1,15 @@
-import { addReadingSecondsBatch } from '../word/db.js';
-import { DEFAULT_GOAL_MINUTES, splitDurationByLocalDay } from './goalStats.js';
+import { addReadingStatsBatch } from '../word/db.js';
+import {
+  DEFAULT_GOAL_MINUTES,
+  splitDurationByLocalDay,
+  splitDurationByLocalHour,
+} from './goalStats.js';
 
 const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // Ngừng tính sau 3 phút không chạm màn hình
 const TICK_INTERVAL_MS = 1000;
 const FLUSH_INTERVAL_MS = 15 * 1000;
 
-// Bộ đếm thời gian đọc hằng ngày (chỉ dùng trên Android)
+// Bộ đếm thời gian đọc hằng ngày và theo từng giờ địa phương (chỉ dùng trên Android)
 // Chỉ đếm khi đang ở màn đọc, app ở tiền cảnh và còn tương tác trong 3 phút gần nhất.
 export function createReadingTracker({
   isReaderActive,
@@ -17,14 +21,24 @@ export function createReadingTracker({
   let lastFlushMs = Date.now();
   let tickTimerId = null;
   let flushPromise = null;
-  // Lưu phần milliseconds chưa kịp ghi xuống DB theo từng dateKey (giữ phần lẻ < 1 giây)
+  // Lưu phần milliseconds chưa kịp ghi xuống DB (giữ phần lẻ < 1 giây)
   const pendingMsByDate = new Map();
+  // Khóa dạng "YYYY-MM-DD|HH"
+  const pendingMsByDateHour = new Map();
 
-  function addPendingMs(dateKey, ms) {
+  function addPendingDayMs(dateKey, ms) {
     if (ms <= 0) {
       return;
     }
     pendingMsByDate.set(dateKey, (pendingMsByDate.get(dateKey) || 0) + ms);
+  }
+
+  function addPendingHourMs(dateKey, hour, ms) {
+    if (ms <= 0) {
+      return;
+    }
+    const key = `${dateKey}|${hour}`;
+    pendingMsByDateHour.set(key, (pendingMsByDateHour.get(key) || 0) + ms);
   }
 
   function recordActivity() {
@@ -43,14 +57,25 @@ export function createReadingTracker({
     }
     // Chống nhảy đồng hồ bất thường quá lớn (ví dụ thiết bị treo/chỉnh giờ đột ngột)
     const safeStart = Math.max(startMs, activeUntil - IDLE_TIMEOUT_MS - 5000);
-    const chunks = splitDurationByLocalDay(safeStart, activeUntil);
-    for (const chunk of chunks) {
-      addPendingMs(chunk.dateKey, chunk.ms);
+
+    const dayChunks = splitDurationByLocalDay(safeStart, activeUntil);
+    for (const chunk of dayChunks) {
+      addPendingDayMs(chunk.dateKey, chunk.ms);
+    }
+
+    const hourChunks = splitDurationByLocalHour(safeStart, activeUntil);
+    for (const chunk of hourChunks) {
+      addPendingHourMs(chunk.dateKey, chunk.hour, chunk.ms);
     }
   }
 
   function hasWholeSecondsPending() {
     for (const ms of pendingMsByDate.values()) {
+      if (ms >= 1000) {
+        return true;
+      }
+    }
+    for (const ms of pendingMsByDateHour.values()) {
       if (ms >= 1000) {
         return true;
       }
@@ -70,24 +95,41 @@ export function createReadingTracker({
       return;
     }
 
-    const batch = [];
+    const dailyBatch = [];
     for (const [dateKey, ms] of pendingMsByDate.entries()) {
       const wholeSeconds = Math.floor(ms / 1000);
       if (wholeSeconds > 0) {
-        batch.push({ dateKey, seconds: wholeSeconds });
+        dailyBatch.push({ dateKey, seconds: wholeSeconds });
         pendingMsByDate.set(dateKey, ms - wholeSeconds * 1000);
       }
     }
-    if (batch.length === 0) {
+
+    const hourlyBatch = [];
+    for (const [compoundKey, ms] of pendingMsByDateHour.entries()) {
+      const wholeSeconds = Math.floor(ms / 1000);
+      if (wholeSeconds > 0) {
+        const [dateKey, hourStr] = compoundKey.split('|');
+        const hour = Number.parseInt(hourStr, 10);
+        if (dateKey && Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+          hourlyBatch.push({ dateKey, hour, seconds: wholeSeconds });
+          pendingMsByDateHour.set(compoundKey, ms - wholeSeconds * 1000);
+        }
+      }
+    }
+
+    if (dailyBatch.length === 0 && hourlyBatch.length === 0) {
       return;
     }
 
     lastFlushMs = Date.now();
-    flushPromise = addReadingSecondsBatch(batch, getGoalMinutes())
+    flushPromise = addReadingStatsBatch(dailyBatch, hourlyBatch, getGoalMinutes())
       .catch((error) => {
         // Trả lại số giây vào hàng đợi để thử ghi ở lần tiếp theo nếu ghi thất bại
-        for (const item of batch) {
-          addPendingMs(item.dateKey, item.seconds * 1000);
+        for (const item of dailyBatch) {
+          addPendingDayMs(item.dateKey, item.seconds * 1000);
+        }
+        for (const item of hourlyBatch) {
+          addPendingHourMs(item.dateKey, item.hour, item.seconds * 1000);
         }
         console.warn('[Goals] Không thể lưu thời gian đọc:', error);
       })

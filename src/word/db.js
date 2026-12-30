@@ -1,9 +1,10 @@
 const DB_NAME = 'pdf-reader';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 const STORE_NAME = 'words';
 const DOCS_STORE_NAME = 'docs';
 const BOOK_FILES_STORE_NAME = 'bookFiles';
 const READING_DAILY_STORE_NAME = 'readingDaily';
+const READING_HOURLY_STORE_NAME = 'readingHourly';
 const APP_SETTINGS_STORE_NAME = 'appSettings';
 const DOC_ID_INDEX = 'docId';
 
@@ -116,7 +117,7 @@ export async function getStorageEstimate() {
   }
 }
 
-// Mở kết nối IndexedDB "pdf-reader" (version 4); tạo an toàn từng store nếu chưa tồn tại
+// Mở kết nối IndexedDB "pdf-reader" (version 5); tạo an toàn từng store nếu chưa tồn tại
 function openDatabase() {
   if (dbPromise) {
     return dbPromise;
@@ -166,6 +167,12 @@ function openDatabase() {
 
       if (!db.objectStoreNames.contains(APP_SETTINGS_STORE_NAME)) {
         db.createObjectStore(APP_SETTINGS_STORE_NAME, { keyPath: 'key' });
+      }
+
+      // Version 5: thêm store lưu thời gian đọc theo từng khung giờ địa phương (0–23)
+      // Giữ nguyên toàn bộ store cũ và dữ liệu hiện có; ngày cũ chưa có bản ghi sẽ tính 0 giờ
+      if (!db.objectStoreNames.contains(READING_HOURLY_STORE_NAME)) {
+        db.createObjectStore(READING_HOURLY_STORE_NAME, { keyPath: 'dateKey' });
       }
     };
 
@@ -922,6 +929,173 @@ export async function addReadingSecondsBatch(entries, goalMinutes) {
       if (!settled) {
         settled = true;
         resolve(updatedRecords);
+      }
+    };
+    transaction.onerror = () => {
+      fail(transaction.error, 'Lỗi giao dịch lưu thời gian đọc.');
+    };
+    transaction.onabort = () => {
+      fail(transaction.error, 'Giao dịch lưu thời gian đọc bị hủy.');
+    };
+  });
+}
+
+// Chuẩn hóa mảng 24 giờ địa phương (đơn vị: giây, số nguyên >= 0)
+function normalizeHourlyArray(rawHours) {
+  const result = new Array(24).fill(0);
+  if (Array.isArray(rawHours)) {
+    for (let h = 0; h < 24; h += 1) {
+      const value = rawHours[h];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        result[h] = Math.round(value);
+      }
+    }
+  }
+  return result;
+}
+
+// Đọc toàn bộ lịch sử đọc theo khung giờ từ store "readingHourly"
+export async function getAllReadingHourly() {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(READING_HOURLY_STORE_NAME, 'readonly');
+    const store = transaction.objectStore(READING_HOURLY_STORE_NAME);
+    const request = store.getAll();
+
+    request.onsuccess = () => {
+      const rows = Array.isArray(request.result) ? request.result : [];
+      resolve(
+        rows
+          .filter((row) => row && typeof row.dateKey === 'string')
+          .map((row) => ({
+            dateKey: row.dateKey,
+            hours: normalizeHourlyArray(row.hours),
+          }))
+      );
+    };
+    request.onerror = () => {
+      reject(createDbError(request.error, 'Không thể đọc lịch sử đọc theo giờ từ IndexedDB.'));
+    };
+    transaction.onabort = () => {
+      reject(createDbError(transaction.error, 'Giao dịch đọc lịch sử đọc theo giờ bị hủy.'));
+    };
+  });
+}
+
+// Ghi đồng bộ thời gian đọc vào cả "readingDaily" và "readingHourly" trong cùng một transaction
+export async function addReadingStatsBatch(dailyEntries, hourlyEntries, goalMinutes) {
+  const validDaily = Array.isArray(dailyEntries)
+    ? dailyEntries.filter((e) => e && typeof e.dateKey === 'string' && e.seconds > 0)
+    : [];
+  const validHourly = Array.isArray(hourlyEntries)
+    ? hourlyEntries.filter(
+        (e) =>
+          e &&
+          typeof e.dateKey === 'string' &&
+          Number.isInteger(e.hour) &&
+          e.hour >= 0 &&
+          e.hour <= 23 &&
+          e.seconds > 0
+      )
+    : [];
+
+  if (validDaily.length === 0 && validHourly.length === 0) {
+    return { dailyRecords: [], hourlyRecords: [] };
+  }
+
+  const safeGoal =
+    typeof goalMinutes === 'number' && Number.isFinite(goalMinutes) && goalMinutes >= 1
+      ? Math.round(goalMinutes)
+      : 10;
+
+  // Gom nhóm các phần tử theo dateKey để chỉ đọc/ghi 1 lần cho mỗi ngày
+  const hourlyByDate = new Map();
+  for (const item of validHourly) {
+    let bucket = hourlyByDate.get(item.dateKey);
+    if (!bucket) {
+      bucket = new Array(24).fill(0);
+      hourlyByDate.set(item.dateKey, bucket);
+    }
+    bucket[item.hour] += Math.round(item.seconds);
+  }
+
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(
+      [READING_DAILY_STORE_NAME, READING_HOURLY_STORE_NAME],
+      'readwrite'
+    );
+    const dailyStore = transaction.objectStore(READING_DAILY_STORE_NAME);
+    const hourlyStore = transaction.objectStore(READING_HOURLY_STORE_NAME);
+    const updatedDaily = [];
+    const updatedHourly = [];
+    let settled = false;
+
+    function fail(error, fallbackMessage) {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(createDbError(error, fallbackMessage));
+    }
+
+    for (const entry of validDaily) {
+      const getReq = dailyStore.get(entry.dateKey);
+      getReq.onsuccess = () => {
+        const existing = getReq.result;
+        const prevSeconds =
+          typeof existing?.seconds === 'number' &&
+          Number.isFinite(existing.seconds) &&
+          existing.seconds >= 0
+            ? existing.seconds
+            : 0;
+        const recordGoal =
+          typeof existing?.goalMinutes === 'number' && existing.goalMinutes >= 1
+            ? existing.goalMinutes
+            : safeGoal;
+        const nextSeconds = prevSeconds + Math.round(entry.seconds);
+        const achieved = Boolean(existing?.achieved) || nextSeconds >= recordGoal * 60;
+        const record = {
+          dateKey: entry.dateKey,
+          seconds: nextSeconds,
+          goalMinutes: recordGoal,
+          achieved,
+        };
+        updatedDaily.push(record);
+        const putReq = dailyStore.put(record);
+        putReq.onerror = () => {
+          fail(putReq.error, 'Không thể lưu thời gian đọc vào IndexedDB.');
+        };
+      };
+      getReq.onerror = () => {
+        fail(getReq.error, 'Không thể đọc bản ghi thời gian đọc.');
+      };
+    }
+
+    for (const [dateKey, deltaHours] of hourlyByDate.entries()) {
+      const getReq = hourlyStore.get(dateKey);
+      getReq.onsuccess = () => {
+        const existing = getReq.result;
+        const nextHours = normalizeHourlyArray(existing?.hours);
+        for (let h = 0; h < 24; h += 1) {
+          nextHours[h] += deltaHours[h];
+        }
+        const record = { dateKey, hours: nextHours };
+        updatedHourly.push(record);
+        const putReq = hourlyStore.put(record);
+        putReq.onerror = () => {
+          fail(putReq.error, 'Không thể lưu thời gian đọc theo giờ vào IndexedDB.');
+        };
+      };
+      getReq.onerror = () => {
+        fail(getReq.error, 'Không thể đọc bản ghi thời gian đọc theo giờ.');
+      };
+    }
+
+    transaction.oncomplete = () => {
+      if (!settled) {
+        settled = true;
+        resolve({ dailyRecords: updatedDaily, hourlyRecords: updatedHourly });
       }
     };
     transaction.onerror = () => {

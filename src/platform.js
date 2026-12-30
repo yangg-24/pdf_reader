@@ -156,7 +156,6 @@ export function registerAppResumeListener(onResume) {
  * - Nếu hộp thoại đang mở: đóng hộp thoại.
  * - Nếu menu chọn chế độ đang mở: đóng menu.
  * - Nếu bảng từ đang mở: đóng bảng từ.
- * - Nếu đang ở màn Mục tiêu đọc: về màn hình Thư viện.
  * - Nếu đang đọc sách: về màn hình Thư viện.
  * - Nếu đang ở Thư viện: thoát ứng dụng qua exitApp().
  */
@@ -167,7 +166,6 @@ export function registerAndroidBackButton({
   closeModeMenu,
   isWordPanelOpen,
   closeWordPanel,
-  isGoalsOpen,
   isReaderOpen,
   goToLibrary,
 }) {
@@ -191,7 +189,7 @@ export function registerAndroidBackButton({
       return;
     }
 
-    if (isGoalsOpen?.() || isReaderOpen?.()) {
+    if (isReaderOpen?.()) {
       void goToLibrary?.();
       return;
     }

@@ -1,5 +1,6 @@
 import {
   getAllReadingDaily,
+  getAllReadingHourly,
   getAppSetting,
   setAppSetting,
   updateTodayReadingGoal,
@@ -10,6 +11,7 @@ import {
   getTodayGoalSummary,
   toLocalDateKey,
 } from './goalStats.js';
+import { createReadingCharts } from './readingCharts.js';
 import {
   DEFAULT_REMINDER_SETTINGS,
   cancelDailyReminder,
@@ -24,9 +26,8 @@ import {
 // Độ dài đường dẫn SVG nửa vòng tròn bán kính R=130: π * 130 ≈ 408.41
 const ARC_LENGTH = Math.PI * 130;
 
-// Giao diện màn "Mục tiêu đọc" và cài đặt nhắc giờ đọc (chỉ Android)
+// Giao diện khu "Mục tiêu đọc", bảng thống kê và cài đặt nhắc giờ đọc trên trang chủ (chỉ Android)
 export function createGoalsView({
-  backBtn,
   arcProgressEl,
   checkBadgeEl,
   minutesEl,
@@ -37,6 +38,7 @@ export function createGoalsView({
   weekRowEl,
   streakTextEl,
   recordTextEl,
+  chartsContainerEl,
   reminderToggleBtn,
   reminderTimeInput,
   reminderStatusEl,
@@ -48,7 +50,6 @@ export function createGoalsView({
   goalErrorEl,
   goalSaveBtn,
   goalCancelBtn,
-  onBack,
   onContinueReading,
   onGoalChanged,
 }) {
@@ -56,6 +57,7 @@ export function createGoalsView({
   let reminderSettings = { ...DEFAULT_REMINDER_SETTINGS };
   let latestBook = null;
   let isBusy = false;
+  const readingCharts = chartsContainerEl ? createReadingCharts(chartsContainerEl) : null;
 
   function setArcProgress(progress) {
     if (!arcProgressEl) {
@@ -223,8 +225,9 @@ export function createGoalsView({
       latestBook = latestOpenedBook;
     }
 
-    const [dailyRecords, savedGoal, savedReminder, perms] = await Promise.all([
+    const [dailyRecords, hourlyRecords, savedGoal, savedReminder, perms] = await Promise.all([
       getAllReadingDaily(),
+      getAllReadingHourly(),
       getAppSetting('readingGoal', { goalMinutes: DEFAULT_GOAL_MINUTES }),
       getAppSetting('readingReminder', DEFAULT_REMINDER_SETTINGS),
       getReminderPermissions(),
@@ -260,12 +263,9 @@ export function createGoalsView({
     renderWeekDays(weekDays);
     streakTextEl.textContent = `Chuỗi hiện tại: ${currentStreak} ngày`;
     recordTextEl.textContent = `Kỷ lục: ${bestStreak} ngày`;
+    readingCharts?.render({ dailyRecords, hourlyRecords });
     renderReminderUI(perms);
   }
-
-  backBtn.addEventListener('click', () => {
-    onBack?.();
-  });
 
   editGoalBtn.addEventListener('click', () => {
     openGoalDialog();
@@ -343,6 +343,7 @@ export function createGoalsView({
     refresh,
     isGoalDialogOpen,
     closeGoalDialog,
+    hideTooltip: () => readingCharts?.hideTooltip(),
     getGoalMinutes: () => goalMinutes,
   };
 }

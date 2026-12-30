@@ -46,6 +46,7 @@ import {
   reconcileDailyReminderOnStart,
   registerReminderTapListener,
 } from './goals/readingReminder.js';
+import { initThemeToggle } from './theme.js';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.0;
@@ -58,8 +59,8 @@ applyPlatformClass();
 initPdfWorker();
 
 const libraryScreenEl = document.getElementById('library-screen');
-const goalsScreenEl = document.getElementById('goals-screen');
-const openGoalsBtn = document.getElementById('open-goals-btn');
+const libraryGoalsSectionEl = document.getElementById('library-goals-section');
+const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const readerScreenEl = document.getElementById('reader-screen');
 const libraryFileInput = document.getElementById('library-file-input');
 const libraryAddBtn = document.getElementById('library-add-btn');
@@ -632,37 +633,21 @@ const libraryView = createLibraryView({
   },
 });
 
+initThemeToggle(themeToggleBtn);
+
 function showLibraryScreen() {
   state.screen = 'library';
   modeMenu.close();
   document.body.classList.remove('reader-chrome-hidden');
   readerScreenEl.hidden = true;
-  if (goalsScreenEl) {
-    goalsScreenEl.hidden = true;
-  }
   libraryScreenEl.hidden = false;
-}
-
-function showGoalsScreen() {
-  if (!isAndroid || !goalsScreenEl) {
-    return;
-  }
-  state.screen = 'goals';
-  modeMenu.close();
-  document.body.classList.remove('reader-chrome-hidden');
-  libraryView.revokeCoverUrls();
-  readerScreenEl.hidden = true;
-  libraryScreenEl.hidden = true;
-  goalsScreenEl.hidden = false;
 }
 
 function showReaderScreen() {
   state.screen = 'reader';
+  goalsView?.hideTooltip?.();
   libraryView.revokeCoverUrls();
   libraryScreenEl.hidden = true;
-  if (goalsScreenEl) {
-    goalsScreenEl.hidden = true;
-  }
   readerScreenEl.hidden = false;
   syncModeClasses();
   // Trên Android: mặc định ẩn thanh công cụ và nút chế độ đọc khi mở sách để tối ưu không gian đọc
@@ -672,27 +657,15 @@ function showReaderScreen() {
   readingTracker?.markReaderEntered();
 }
 
-async function openGoalsScreen() {
-  if (!isAndroid || !goalsView) {
-    return;
-  }
-  await readingTracker?.flush();
-  showGoalsScreen();
-  try {
-    const docs = await getAllDocs();
-    const latestBook = getLatestOpenedBook(docs);
-    await goalsView.refresh({ latestOpenedBook: latestBook });
-  } catch (error) {
-    console.error('[Goals] Lỗi khi mở màn Mục tiêu đọc:', error);
-    await goalsView.refresh({ latestOpenedBook: null });
-  }
-}
-
 async function refreshLibrary() {
   try {
     const [docs, storageEstimate] = await Promise.all([getAllDocs(), getStorageEstimate()]);
     if (state.screen === 'library') {
       libraryView.render({ docs, storageEstimate });
+      if (isAndroid && goalsView) {
+        const latestBook = getLatestOpenedBook(docs);
+        await goalsView.refresh({ latestOpenedBook: latestBook });
+      }
     }
   } catch (error) {
     console.error('[Library] Lỗi khi tải danh sách sách:', error);
@@ -858,11 +831,6 @@ async function openBookFromLibrary(doc) {
 }
 
 async function returnToLibrary() {
-  if (state.screen === 'goals') {
-    showLibraryScreen();
-    await refreshLibrary();
-    return;
-  }
   if (state.screen !== 'reader' || isReturningToLibrary) {
     return;
   }
@@ -1125,6 +1093,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     void saveReadingProgressNow();
     void readingTracker?.flush();
+  } else if (isAndroid && state.screen === 'library' && goalsView) {
+    void readingTracker?.flush().then(() => refreshLibrary());
   }
 });
 window.addEventListener('pagehide', () => {
@@ -1137,8 +1107,8 @@ void registerAppPauseListener(() => {
 });
 void registerAppResumeListener(() => {
   readingTracker?.onAppResume();
-  if (isAndroid && state.screen === 'goals' && goalsView) {
-    void goalsView.refresh();
+  if (isAndroid && state.screen === 'library' && goalsView) {
+    void (readingTracker?.flush() ?? Promise.resolve()).then(() => refreshLibrary());
   }
 });
 
@@ -1296,9 +1266,9 @@ window.addEventListener('resize', () => {
   scheduleOrientationRedraw({ force: false });
 });
 
-// Khởi tạo tính năng Mục tiêu đọc & nhắc giờ đọc (CHỈ chạy trên Android)
-if (isAndroid && openGoalsBtn && goalsScreenEl) {
-  openGoalsBtn.hidden = false;
+// Khởi tạo tính năng Mục tiêu đọc, bảng thống kê & nhắc giờ đọc (CHỈ chạy trên Android)
+if (isAndroid && libraryGoalsSectionEl) {
+  libraryGoalsSectionEl.hidden = false;
 
   readingTracker = createReadingTracker({
     isReaderActive: () => state.screen === 'reader' && Boolean(state.pdfDocument),
@@ -1307,7 +1277,6 @@ if (isAndroid && openGoalsBtn && goalsScreenEl) {
   readingTracker.start();
 
   goalsView = createGoalsView({
-    backBtn: document.getElementById('goals-back-btn'),
     arcProgressEl: document.getElementById('goals-arc-progress'),
     checkBadgeEl: document.getElementById('goals-check-badge'),
     minutesEl: document.getElementById('goals-minutes'),
@@ -1318,6 +1287,7 @@ if (isAndroid && openGoalsBtn && goalsScreenEl) {
     weekRowEl: document.getElementById('goals-week-row'),
     streakTextEl: document.getElementById('goals-streak-text'),
     recordTextEl: document.getElementById('goals-record-text'),
+    chartsContainerEl: document.getElementById('reading-charts-container'),
     reminderToggleBtn: document.getElementById('goals-reminder-toggle-btn'),
     reminderTimeInput: document.getElementById('goals-reminder-time-input'),
     reminderStatusEl: document.getElementById('goals-reminder-status'),
@@ -1329,19 +1299,12 @@ if (isAndroid && openGoalsBtn && goalsScreenEl) {
     goalErrorEl: document.getElementById('goal-edit-error'),
     goalSaveBtn: document.getElementById('goal-save-btn'),
     goalCancelBtn: document.getElementById('goal-cancel-btn'),
-    onBack: () => {
-      void returnToLibrary();
-    },
     onContinueReading: (doc) => {
       void openBookFromLibrary(doc);
     },
     onGoalChanged: (nextGoalMinutes) => {
       cachedGoalMinutes = nextGoalMinutes;
     },
-  });
-
-  openGoalsBtn.addEventListener('click', () => {
-    void openGoalsScreen();
   });
 
   void Promise.all([
@@ -1359,9 +1322,9 @@ if (isAndroid && openGoalsBtn && goalsScreenEl) {
     });
 
   void registerReminderTapListener(() => {
-    // Chạm thông báo thì mở app (giữ nguyên màn hiện tại nếu đang đọc sách)
-    if (state.screen === 'goals' && goalsView) {
-      void goalsView.refresh();
+    // Chạm thông báo thì mở app (làm mới số liệu nếu đang ở trang chủ)
+    if (state.screen === 'library' && goalsView) {
+      void refreshLibrary();
     }
   });
 
@@ -1476,7 +1439,6 @@ void registerAndroidBackButton({
   closeModeMenu: () => modeMenu.close(),
   isWordPanelOpen: () => state.isWordPanelOpen,
   closeWordPanel: () => setWordPanelOpen(false),
-  isGoalsOpen: () => state.screen === 'goals',
   isReaderOpen: () => state.screen === 'reader',
   goToLibrary: () => returnToLibrary(),
 });

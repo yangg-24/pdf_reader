@@ -6,6 +6,29 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (function () {
+        var theme = null;
+        try {
+          var saved = window.localStorage.getItem('pdf-reader-theme');
+          if (saved === 'light' || saved === 'dark') {
+            theme = saved;
+          }
+        } catch (e) {}
+        if (!theme) {
+          theme =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', theme === 'dark' ? '#0d1117' : '#ffffff');
+        }
+      })();
+    </script>
     <title>Trình đọc PDF</title>
   </head>
   <body>
@@ -16,8 +39,50 @@
           <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
         </div>
         <div class="library-header-actions">
-          <button id="open-goals-btn" class="library-goals-btn" type="button" hidden>
-            Mục tiêu đọc
+          <button
+            id="theme-toggle-btn"
+            class="theme-toggle-btn"
+            type="button"
+            aria-label="Chuyển sang chế độ tối"
+            aria-pressed="false"
+          >
+            <span class="theme-toggle-thumb" aria-hidden="true"></span>
+            <span class="theme-toggle-icon theme-toggle-icon--sun" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <line x1="12" y1="2.5" x2="12" y2="5.2" />
+                <line x1="12" y1="18.8" x2="12" y2="21.5" />
+                <line x1="2.5" y1="12" x2="5.2" y2="12" />
+                <line x1="18.8" y1="12" x2="21.5" y2="12" />
+                <line x1="5.28" y1="5.28" x2="7.19" y2="7.19" />
+                <line x1="16.81" y1="16.81" x2="18.72" y2="18.72" />
+                <line x1="5.28" y1="18.72" x2="7.19" y2="16.81" />
+                <line x1="16.81" y1="7.19" x2="18.72" y2="5.28" />
+              </svg>
+            </span>
+            <span class="theme-toggle-icon theme-toggle-icon--moon" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+              </svg>
+            </span>
           </button>
           <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
             Thêm sách
@@ -40,6 +105,97 @@
             Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
           </p>
           <div id="library-grid" class="library-grid"></div>
+        </section>
+
+        <section id="library-goals-section" class="library-goals-section" aria-label="Mục tiêu đọc" hidden>
+          <div class="goals-panel">
+            <div class="goals-header-block">
+              <h2 class="goals-title">Mục tiêu đọc</h2>
+              <p class="goals-subtitle">Đọc mỗi ngày, theo dõi tiến độ và hoàn thành thêm nhiều sách.</p>
+            </div>
+
+            <div class="goals-arc-wrap">
+              <svg class="goals-arc-svg" viewBox="0 0 320 190" aria-hidden="true">
+                <path
+                  class="goals-arc-track"
+                  d="M 30 165 A 130 130 0 0 1 290 165"
+                  fill="none"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                />
+                <path
+                  id="goals-arc-progress"
+                  class="goals-arc-progress"
+                  d="M 30 165 A 130 130 0 0 1 290 165"
+                  fill="none"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                />
+              </svg>
+
+              <div class="goals-arc-center">
+                <p class="goals-today-label">Hôm nay</p>
+                <div id="goals-check-badge" class="goals-check-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+                <p id="goals-minutes" class="goals-minutes">0 phút</p>
+                <p id="goals-meta" class="goals-meta">Mục tiêu: 10 phút/ngày</p>
+                <button id="goals-edit-btn" class="goals-edit-btn" type="button">
+                  Chỉnh mục tiêu ›
+                </button>
+              </div>
+            </div>
+
+            <button id="goals-continue-btn" class="goals-continue-btn" type="button" hidden>
+              <span class="goals-continue-label">Đọc tiếp</span>
+              <span id="goals-continue-book-name" class="goals-continue-book-name"></span>
+            </button>
+
+            <div id="goals-week-row" class="goals-week-row" aria-label="Tiến độ trong tuần"></div>
+
+            <div class="goals-streak-box">
+              <p id="goals-streak-text" class="goals-streak-text">Chuỗi hiện tại: 0 ngày</p>
+              <p id="goals-record-text" class="goals-record-text">Kỷ lục: 0 ngày</p>
+            </div>
+
+            <div id="reading-charts-container" class="reading-charts-container"></div>
+
+            <div class="goals-reminder-card" aria-label="Nhắc giờ đọc">
+              <div class="goals-reminder-row">
+                <div>
+                  <h3 class="goals-reminder-title">Nhắc giờ đọc hằng ngày</h3>
+                  <p class="goals-reminder-hint">Chọn giờ nhắc để duy trì thói quen đọc mỗi ngày.</p>
+                </div>
+                <button
+                  id="goals-reminder-toggle-btn"
+                  class="goals-reminder-toggle"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                >
+                  Đang tắt
+                </button>
+              </div>
+
+              <div class="goals-reminder-time-row">
+                <label class="goals-reminder-time-label" for="goals-reminder-time-input">Giờ nhắc</label>
+                <input id="goals-reminder-time-input" class="goals-reminder-time-input" type="time" value="20:00" />
+              </div>
+
+              <p id="goals-reminder-status" class="goals-reminder-status">Chưa bật nhắc giờ đọc hằng ngày.</p>
+
+              <div class="goals-reminder-actions">
+                <button id="goals-reminder-permission-btn" class="goals-reminder-action-btn" type="button" hidden>
+                  Cấp quyền thông báo
+                </button>
+                <button id="goals-reminder-exact-btn" class="goals-reminder-action-btn" type="button" hidden>
+                  Mở cài đặt nhắc đúng giờ
+                </button>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </section>
@@ -150,99 +306,6 @@
         </div>
       </div>
     </div>
-
-    <section id="goals-screen" class="goals-screen" aria-label="Mục tiêu đọc" hidden>
-      <header class="goals-header">
-        <button id="goals-back-btn" class="goals-back-btn" type="button">
-          ← Thư viện
-        </button>
-      </header>
-
-      <div class="goals-content">
-        <h1 class="goals-title">Mục tiêu đọc</h1>
-        <p class="goals-subtitle">Đọc mỗi ngày, theo dõi tiến độ và hoàn thành thêm nhiều sách.</p>
-
-        <div class="goals-arc-wrap">
-          <svg class="goals-arc-svg" viewBox="0 0 320 190" aria-hidden="true">
-            <path
-              class="goals-arc-track"
-              d="M 30 165 A 130 130 0 0 1 290 165"
-              fill="none"
-              stroke-width="10"
-              stroke-linecap="round"
-            />
-            <path
-              id="goals-arc-progress"
-              class="goals-arc-progress"
-              d="M 30 165 A 130 130 0 0 1 290 165"
-              fill="none"
-              stroke-width="10"
-              stroke-linecap="round"
-            />
-          </svg>
-
-          <div class="goals-arc-center">
-            <p class="goals-today-label">Hôm nay</p>
-            <div id="goals-check-badge" class="goals-check-badge" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </div>
-            <p id="goals-minutes" class="goals-minutes">0 phút</p>
-            <p id="goals-meta" class="goals-meta">Mục tiêu: 10 phút/ngày</p>
-            <button id="goals-edit-btn" class="goals-edit-btn" type="button">
-              Chỉnh mục tiêu ›
-            </button>
-          </div>
-        </div>
-
-        <button id="goals-continue-btn" class="goals-continue-btn" type="button" hidden>
-          <span class="goals-continue-label">Đọc tiếp</span>
-          <span id="goals-continue-book-name" class="goals-continue-book-name"></span>
-        </button>
-
-        <div id="goals-week-row" class="goals-week-row" aria-label="Tiến độ trong tuần"></div>
-
-        <div class="goals-streak-box">
-          <p id="goals-streak-text" class="goals-streak-text">Chuỗi hiện tại: 0 ngày</p>
-          <p id="goals-record-text" class="goals-record-text">Kỷ lục: 0 ngày</p>
-        </div>
-
-        <section class="goals-reminder-card" aria-label="Nhắc giờ đọc">
-          <div class="goals-reminder-row">
-            <div>
-              <h2 class="goals-reminder-title">Nhắc giờ đọc hằng ngày</h2>
-              <p class="goals-reminder-hint">Chọn giờ nhắc để duy trì thói quen đọc mỗi ngày.</p>
-            </div>
-            <button
-              id="goals-reminder-toggle-btn"
-              class="goals-reminder-toggle"
-              type="button"
-              role="switch"
-              aria-checked="false"
-            >
-              Đang tắt
-            </button>
-          </div>
-
-          <div class="goals-reminder-time-row">
-            <label class="goals-reminder-time-label" for="goals-reminder-time-input">Giờ nhắc</label>
-            <input id="goals-reminder-time-input" class="goals-reminder-time-input" type="time" value="20:00" />
-          </div>
-
-          <p id="goals-reminder-status" class="goals-reminder-status">Chưa bật nhắc giờ đọc hằng ngày.</p>
-
-          <div class="goals-reminder-actions">
-            <button id="goals-reminder-permission-btn" class="goals-reminder-action-btn" type="button" hidden>
-              Cấp quyền thông báo
-            </button>
-            <button id="goals-reminder-exact-btn" class="goals-reminder-action-btn" type="button" hidden>
-              Mở cài đặt nhắc đúng giờ
-            </button>
-          </div>
-        </section>
-      </div>
-    </section>
 
     <div
       id="goal-edit-dialog"
