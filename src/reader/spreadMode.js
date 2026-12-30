@@ -17,7 +17,6 @@ const FAST_SWIPE_MAX_DURATION_MS = 260;
 const FAST_SWIPE_MIN_DISTANCE_PX = 28;
 const LONG_PRESS_CANCEL_MS = 380;
 const MAX_SNAPSHOT_WIDTH_PX = 1400;
-const TWO_PAGE_MIN_WIDTH_PX = 600;
 
 // Giữ riêng 2 instance PageFlip bền vững (1 trang dọc và 2 trang ngang) — KHÔNG gọi pageFlip.destroy()
 // vì destroy() xóa gốc khỏi DOM và không gỡ listener resize khi useMouseEvents = false.
@@ -314,7 +313,7 @@ function ensureFlipInstance(poolEntry, slotWidth, slotHeight, elements, startInd
   }
 }
 
-// Chế độ đọc 2 trang (tự chuyển về 1 trang lật khi màn hình dọc hoặc vùng đọc < 600px)
+// Chế độ đọc 2 trang (luôn hiện 2 trang, kể cả khi cầm dọc màn hình)
 export function createSpreadMode({
   viewerContainerEl,
   scrollContainerEl,
@@ -373,10 +372,9 @@ export function createSpreadMode({
   const activePointerIds = new Set();
   let gesture = null;
 
+  // Chế độ 2 trang luôn hiện 2 trang, kể cả khi cầm dọc
   function shouldUseTwoPage() {
-    const availW = getAvailableWidth();
-    const isPortraitScreen = window.innerHeight > window.innerWidth;
-    return availW >= TWO_PAGE_MIN_WIDTH_PX && !isPortraitScreen;
+    return true;
   }
 
   function makeScaleKey(w, h, twoPage) {
