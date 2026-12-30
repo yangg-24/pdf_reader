@@ -4,6 +4,7 @@ import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromBlob } from './pdf/pdfLoader.js';
 import { createPinchZoomController } from './pdf/pinchZoom.js';
 import { createSingleMode } from './reader/singleMode.js';
+import { createContinuousMode } from './reader/continuousMode.js';
 import { createModeMenu, loadSavedReaderMode, saveReaderMode } from './reader/modeMenu.js';
 import { createWordStore } from './word/store.js';
 import {
@@ -257,6 +258,14 @@ function createModeController(mode) {
     },
   };
 
+  if (mode === 'continuous') {
+    return createContinuousMode({
+      ...commonOptions,
+      viewerContainerEl: readerStageHostEl,
+      scrollContainerEl: viewerContainerEl,
+    });
+  }
+
   if (mode === 'single') {
     return createSingleMode({
       ...commonOptions,
@@ -264,7 +273,7 @@ function createModeController(mode) {
     });
   }
 
-  // Tạm thời giữ fallback về singleMode cho tới khi triển khai xong Phần 2 và Phần 3
+  // Tạm thời giữ fallback về singleMode cho tới khi triển khai xong Phần 3 (spreadMode)
   return createSingleMode({
     ...commonOptions,
     viewerContainerEl: readerStageHostEl,

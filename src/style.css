@@ -138,6 +138,7 @@ body.keyboard-open .workspace {
 }
 
 .viewer-container {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -178,6 +179,27 @@ body.keyboard-open .workspace {
 
 .reader-mode-stage[hidden] {
   display: none;
+}
+
+.reader-continuous-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  transform-origin: 0 0;
+}
+
+.continuous-page-slot {
+  position: relative;
+  flex-shrink: 0;
+  margin: 0 auto;
+  background-color: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+.continuous-pdf-page {
+  margin: 0;
+  box-shadow: none;
 }
 
 .empty-state {

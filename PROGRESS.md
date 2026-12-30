@@ -46,5 +46,5 @@ Tuần hiện tại: 8
 
 ## Chế độ đọc & menu cuối trang
 - [x] Phần 1: `pageView`, `modeMenu` (nút tròn góc phải dưới, bảng nổi nền tối mờ, số trang giữa cuối, toast đẩy lên trên, ẩn nút khi hiện `.add-word-bar`), `singleMode` (chỉ đổi trang bằng nút trước/sau, tắt vuốt/chạm mép), cập nhật `selection.js`, `pdfPageRenderer.js` (`destroy`/`releaseBitmap`/`maxHeight`), `pinchZoom.js`, `platform.js` (Back đóng menu trước).
-- [ ] Phần 2: chế độ đọc liền mạch (`continuousMode`)
+- [x] Phần 2: chế độ đọc liền mạch (`continuousMode`) — xếp dọc, lazy-mount `pageView` và chỉ giữ bitmap trang ± 2 (giữ trang đang bôi đen), cuộn tới trang đã lưu trước khi nghe scroll, bù `scrollTop` khi đổi chiều cao trang phía trên, không bật banner scan theo từng trang.
 - [ ] Phần 3: chế độ đọc 2 trang (`spreadMode`)
