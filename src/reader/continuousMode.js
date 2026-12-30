@@ -12,6 +12,7 @@ export function createContinuousMode({
   viewerContainerEl,
   scrollContainerEl,
   getAvailableWidth,
+  fitContainer = false,
   getEntriesByPage,
   onPageChange,
   onRenderError,
@@ -54,7 +55,9 @@ export function createContinuousMode({
     if (metrics && metrics.width > 0 && metrics.height > 0) {
       let effectiveBase = PixelsPerInch.PDF_TO_CSS_UNITS;
       if (maxWidth > 0) {
-        effectiveBase = Math.max(0.2, Math.min(effectiveBase, maxWidth / metrics.width));
+        const fitWidthScale = maxWidth / metrics.width;
+        // Phương án A: trên Android fit trọn bề ngang (phóng lớn hoặc thu nhỏ), giữ cuộn dọc tự nhiên
+        effectiveBase = Math.max(0.2, fitContainer ? fitWidthScale : Math.min(effectiveBase, fitWidthScale));
       }
       const scale = effectiveBase * currentZoom;
       return {
@@ -72,6 +75,7 @@ export function createContinuousMode({
     const vp = computePageViewport(page, PixelsPerInch.PDF_TO_CSS_UNITS, {
       zoom: currentZoom,
       maxWidth,
+      fitContainer,
     });
     defaultWidth = Math.max(1, vp.cssWidth);
     defaultHeight = Math.max(1, vp.cssHeight);
@@ -277,6 +281,7 @@ export function createContinuousMode({
         const { cssWidth, cssHeight } = computePageViewport(pdfPage, PixelsPerInch.PDF_TO_CSS_UNITS, {
           zoom,
           maxWidth,
+          fitContainer,
         });
         applySlotSize(pageNum, cssWidth, cssHeight, { preserveScrollAbove: true });
 
@@ -287,6 +292,7 @@ export function createContinuousMode({
             baseScale: PixelsPerInch.PDF_TO_CSS_UNITS,
             zoom,
             maxWidth,
+            fitContainer,
             entries: getEntriesByPage(docId, pageNum),
             isStale: () =>
               isDestroyed ||
@@ -453,7 +459,7 @@ export function createContinuousMode({
     return true;
   }
 
-  async function relayout({ zoom: nextZoom, zoomAnchor = null } = {}) {
+  async function relayout({ zoom: nextZoom, zoomAnchor = null, resetScroll = false } = {}) {
     if (isDestroyed || !pdfDocument || totalPages < 1 || !stageEl) {
       return false;
     }
@@ -499,6 +505,9 @@ export function createContinuousMode({
       scrollContainerEl.scrollTop = Math.max(0, stageOffsetY + desiredYInStage - zoomAnchor.targetViewerY);
       scrollContainerEl.scrollLeft += currentMidX - desiredMidX;
       currentPage = findCenterPage();
+    } else if (resetScroll) {
+      scrollSlotIntoTop(anchorPage);
+      scrollContainerEl.scrollLeft = 0;
     } else if (anchorSlot) {
       scrollContainerEl.scrollTop = Math.max(0, anchorSlot.offsetTop - oldAnchorOffsetInView);
     } else {

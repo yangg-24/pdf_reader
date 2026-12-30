@@ -8,6 +8,8 @@ const TAP_MAX_DISTANCE_PX = 12;
 export function createSingleMode({
   viewerContainerEl,
   getAvailableWidth,
+  getAvailableHeight,
+  fitContainer = false,
   getEntriesByPage,
   isAddWordVisible,
   isDialogOpen,
@@ -167,6 +169,8 @@ export function createSingleMode({
         baseScale: PixelsPerInch.PDF_TO_CSS_UNITS,
         zoom,
         maxWidth: getAvailableWidth(),
+        maxHeight: fitContainer && getAvailableHeight ? getAvailableHeight() : 0,
+        fitContainer,
         entries: getEntriesByPage(docId, targetPage),
         isStale: () =>
           isDestroyed || mySeq !== renderSeq || myLoadId !== activeLoadId || pdfDocument !== targetDoc,
@@ -230,14 +234,14 @@ export function createSingleMode({
     return renderCurrent({ resetScroll: true });
   }
 
-  async function relayout({ zoom: nextZoom, zoomAnchor = null } = {}) {
+  async function relayout({ zoom: nextZoom, zoomAnchor = null, resetScroll = false } = {}) {
     if (!pdfDocument) {
       return false;
     }
     if (typeof nextZoom === 'number') {
       zoom = nextZoom;
     }
-    return renderCurrent({ zoomAnchor });
+    return renderCurrent({ zoomAnchor, resetScroll });
   }
 
   function refreshHighlights() {

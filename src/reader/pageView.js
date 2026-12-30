@@ -64,6 +64,7 @@ export function createPageView({ className = '' } = {}) {
     zoom = 1,
     maxWidth = 0,
     maxHeight = 0,
+    fitContainer = false,
     entries = [],
     isStale = () => false,
   }) {
@@ -81,6 +82,7 @@ export function createPageView({ className = '' } = {}) {
         zoom,
         maxWidth,
         maxHeight,
+        fitContainer,
       });
 
       if (isDestroyed || result.cancelled || isStale()) {

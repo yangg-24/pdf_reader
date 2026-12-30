@@ -319,6 +319,7 @@ export function createSpreadMode({
   scrollContainerEl,
   getAvailableWidth,
   getAvailableHeight,
+  fitContainer = false,
   getEntriesByPage,
   isBlockedByKeyboard,
   isAddWordVisible,
@@ -637,6 +638,7 @@ export function createSpreadMode({
           zoom: 1,
           maxWidth: slotWidth,
           maxHeight: slotHeight,
+          fitContainer,
         });
         if (vp.cssWidth <= 0 || vp.cssHeight <= 0) {
           return null;
@@ -866,13 +868,15 @@ export function createSpreadMode({
   // Tính kích thước ô trang đồng nhất dựa trên trang hiện tại, vừa cả rộng lẫn cao khi zoom 100%
   async function computeSlotDimensions(anchorPage, twoPage, targetDoc) {
     const refPage = await targetDoc.getPage(anchorPage);
-    const availW = Math.max(200, getAvailableWidth());
-    const availH = Math.max(200, getAvailableHeight());
+    const minDim = fitContainer ? 1 : 200;
+    const availW = Math.max(minDim, getAvailableWidth());
+    const availH = Math.max(minDim, getAvailableHeight());
     const maxW = twoPage ? Math.floor(availW / 2) : availW;
     const baseVp = computePageViewport(refPage, PixelsPerInch.PDF_TO_CSS_UNITS, {
       zoom: 1,
       maxWidth: maxW,
       maxHeight: availH,
+      fitContainer,
     });
     const bw = Math.max(1, baseVp.cssWidth);
     const bh = Math.max(1, baseVp.cssHeight);
@@ -958,6 +962,7 @@ export function createSpreadMode({
         zoom,
         maxWidth: baseSlotWidth,
         maxHeight: baseSlotHeight,
+        fitContainer,
         entries: getEntriesByPage(docId, pageNum),
         isStale: () =>
           isDestroyed || mySeq !== renderSeq || myLoadId !== activeLoadId || pdfDocument !== targetDoc,
@@ -1633,14 +1638,14 @@ export function createSpreadMode({
     return renderVisiblePages({ anchorPage: targetAnchor, resetScroll: true });
   }
 
-  async function relayout({ zoom: nextZoom, zoomAnchor = null } = {}) {
+  async function relayout({ zoom: nextZoom, zoomAnchor = null, resetScroll = false } = {}) {
     if (isDestroyed || !pdfDocument || totalPages < 1) {
       return false;
     }
     if (typeof nextZoom === 'number') {
       zoom = nextZoom;
     }
-    return renderVisiblePages({ anchorPage: currentPage, zoomAnchor });
+    return renderVisiblePages({ anchorPage: currentPage, zoomAnchor, resetScroll });
   }
 
   function refreshHighlights() {

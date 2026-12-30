@@ -1307,3 +1307,34 @@ body.keyboard-open .workspace {
     min-height: 48px;
   }
 }
+
+/* Android: trang luôn canh giữa trọn vùng đọc ở mức 100%, vẫn cuộn được 4 phía khi zoom lớn */
+.platform-android .viewer-container {
+  align-items: center;
+}
+
+.platform-android .reader-stage-host {
+  min-height: 100%;
+  align-items: center;
+}
+
+.platform-android .reader-single-stage {
+  flex: 1 0 auto;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.platform-android .single-pdf-page {
+  margin: auto;
+}
+
+.platform-android .reader-spread-stage {
+  flex: 1 0 auto;
+  min-height: 100%;
+}
+
+.platform-android .spread-book-frame {
+  margin: auto;
+}

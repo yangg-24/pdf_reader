@@ -263,7 +263,7 @@ export function createPageFlipController({
     { expectedScaleKey = currentScaleKey, expectedSeq = preRenderSeq, allowWhenAnimating = false } = {}
   ) {
     const ctxInfo = getContext();
-    const { pdfDocument, totalPages, zoom, maxWidth } = ctxInfo;
+    const { pdfDocument, totalPages, zoom, maxWidth, maxHeight = 0, fitContainer = false } = ctxInfo;
     if (!pdfDocument || pageNum < 1 || pageNum > totalPages) {
       return null;
     }
@@ -293,6 +293,8 @@ export function createPageFlipController({
         const { cssWidth, cssHeight, renderScale } = computePageViewport(page, baseScale, {
           zoom,
           maxWidth,
+          maxHeight,
+          fitContainer,
         });
         if (cssWidth <= 0 || cssHeight <= 0) {
           return null;

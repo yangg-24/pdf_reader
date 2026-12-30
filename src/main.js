@@ -26,7 +26,12 @@ import {
   planBackupMerge,
 } from './word/backup.js';
 import { exportWordsToExcel } from './word/exportExcel.js';
-import { registerAndroidBackButton, registerAppPauseListener } from './platform.js';
+import {
+  applyPlatformClass,
+  isAndroidPlatform,
+  registerAndroidBackButton,
+  registerAppPauseListener,
+} from './platform.js';
 import { createSelectionController } from './word/selection.js';
 import { createWordList } from './word/wordList.js';
 import { formatImportSummary, importPdfFiles } from './library/importBooks.js';
@@ -38,6 +43,8 @@ const ZOOM_STEP = 0.25;
 const DEFAULT_ZOOM = 1.0;
 const SAVE_PROGRESS_DEBOUNCE_MS = 400;
 
+const isAndroid = isAndroidPlatform();
+applyPlatformClass();
 initPdfWorker();
 
 const libraryScreenEl = document.getElementById('library-screen');
@@ -112,6 +119,7 @@ let activeLoadId = 0;
 let toastTimerId = null;
 let lastViewerWidth = 0;
 let lastViewerHeight = 0;
+let lastOrientationIsLandscape = window.innerWidth > window.innerHeight;
 let orientationRedrawTimerId = null;
 let saveProgressTimerId = null;
 let lastSavedDocId = null;
@@ -119,6 +127,7 @@ let lastSavedPage = 0;
 let lastSavedZoom = 0;
 let isReturningToLibrary = false;
 let pendingRedrawAfterBlur = false;
+let pendingOrientationReset = false;
 let focusOutTimerId = null;
 
 function showToast(message, durationMs = 1500) {
@@ -207,6 +216,7 @@ function createModeController(mode) {
     scrollContainerEl: viewerContainerEl,
     getAvailableWidth: getAvailableViewerWidth,
     getAvailableHeight: getAvailableViewerHeight,
+    fitContainer: isAndroid,
     getEntriesByPage: (docId, page) => wordStore.getEntriesByPage(docId, page),
     isBlockedByKeyboard: () => isEditableTarget(document.activeElement),
     isAddWordVisible: () => !addWordBarEl.hidden,
@@ -676,7 +686,9 @@ async function openBookFromLibrary(doc) {
     state.totalPages = pdfDocument.numPages;
     state.currentPage = Math.min(state.totalPages, Math.max(1, savedPage));
     state.pageLabel = `${state.currentPage} / ${state.totalPages}`;
-    state.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, savedZoom));
+    // Trên Android, khi mở sách luôn đưa về mức 100% (vừa khít màn hình); trên web giữ zoom đã lưu
+    state.zoom = isAndroid ? DEFAULT_ZOOM : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, savedZoom));
+    lastOrientationIsLandscape = window.innerWidth > window.innerHeight;
 
     lastSavedDocId = state.docId;
     lastSavedPage = state.currentPage;
@@ -982,9 +994,19 @@ function scheduleOrientationRedraw({ force = false } = {}) {
     return;
   }
 
+  const nextIsLandscape = window.innerWidth > window.innerHeight;
+  const orientationChanged = isAndroid && (force || nextIsLandscape !== lastOrientationIsLandscape);
+
   if (isEditableTarget(document.activeElement)) {
     pendingRedrawAfterBlur = true;
+    if (orientationChanged) {
+      pendingOrientationReset = true;
+    }
     return;
+  }
+
+  if (orientationChanged) {
+    pendingOrientationReset = true;
   }
 
   if (orientationRedrawTimerId !== null) {
@@ -1000,22 +1022,38 @@ function scheduleOrientationRedraw({ force = false } = {}) {
       return;
     }
 
+    const currentIsLandscape = window.innerWidth > window.innerHeight;
+    const shouldResetZoom =
+      isAndroid && (pendingOrientationReset || currentIsLandscape !== lastOrientationIsLandscape);
+    pendingOrientationReset = false;
+
     const nextWidth = getAvailableViewerWidth();
     const nextHeight = getAvailableViewerHeight();
     if (
       !force &&
+      !shouldResetZoom &&
       Math.abs(nextWidth - lastViewerWidth) <= 1 &&
       Math.abs(nextHeight - lastViewerHeight) <= 1
     ) {
       return;
     }
 
+    lastOrientationIsLandscape = currentIsLandscape;
     lastViewerWidth = nextWidth;
     lastViewerHeight = nextHeight;
 
+    if (shouldResetZoom) {
+      state.zoom = DEFAULT_ZOOM;
+      scheduleSaveReadingProgress();
+    }
+
     requestAnimationFrame(() => {
       if (state.pdfDocument && activeModeController && !isEditableTarget(document.activeElement)) {
-        void activeModeController.relayout({ zoom: state.zoom, force });
+        void activeModeController.relayout({
+          zoom: state.zoom,
+          force,
+          resetScroll: shouldResetZoom,
+        });
       }
     });
   }, 150);
@@ -1077,8 +1115,9 @@ document.addEventListener('focusout', () => {
     if (!isEditableTarget(activeEl)) {
       document.body.classList.remove('keyboard-open');
       if (pendingRedrawAfterBlur) {
+        const forceReset = pendingOrientationReset;
         pendingRedrawAfterBlur = false;
-        scheduleOrientationRedraw({ force: false });
+        scheduleOrientationRedraw({ force: forceReset });
       }
     }
     syncVisualViewportLayout();

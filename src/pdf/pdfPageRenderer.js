@@ -189,24 +189,37 @@ function buildPageText(textContent) {
   return result.normalize('NFC');
 }
 
-// Tính kích thước hiển thị và tỷ lệ render vừa chiều rộng (và tùy chọn vừa chiều cao) vùng xem
+// Tính kích thước hiển thị và tỷ lệ render vừa vùng xem (fitContainer=true cho phép phóng lớn hơn kích thước gốc)
 export function computePageViewport(
   page,
   baseScale,
-  { zoom = 1, maxWidth = 0, maxHeight = 0 } = {}
+  { zoom = 1, maxWidth = 0, maxHeight = 0, fitContainer = false } = {}
 ) {
   const unscaledViewport = page.getViewport({ scale: 1 });
   let effectiveBaseScale = baseScale;
-  if (maxWidth > 0 && unscaledViewport.width > 0) {
-    const fitWidthScale = maxWidth / unscaledViewport.width;
-    effectiveBaseScale = Math.min(effectiveBaseScale, fitWidthScale);
-  }
-  if (maxHeight > 0 && unscaledViewport.height > 0) {
-    const fitHeightScale = maxHeight / unscaledViewport.height;
-    effectiveBaseScale = Math.min(effectiveBaseScale, fitHeightScale);
-  }
-  if (maxWidth > 0 || maxHeight > 0) {
-    effectiveBaseScale = Math.max(0.2, effectiveBaseScale);
+  if (fitContainer) {
+    const fitScales = [];
+    if (maxWidth > 0 && unscaledViewport.width > 0) {
+      fitScales.push(maxWidth / unscaledViewport.width);
+    }
+    if (maxHeight > 0 && unscaledViewport.height > 0) {
+      fitScales.push(maxHeight / unscaledViewport.height);
+    }
+    if (fitScales.length > 0) {
+      effectiveBaseScale = Math.max(0.2, Math.min(...fitScales));
+    }
+  } else {
+    if (maxWidth > 0 && unscaledViewport.width > 0) {
+      const fitWidthScale = maxWidth / unscaledViewport.width;
+      effectiveBaseScale = Math.min(effectiveBaseScale, fitWidthScale);
+    }
+    if (maxHeight > 0 && unscaledViewport.height > 0) {
+      const fitHeightScale = maxHeight / unscaledViewport.height;
+      effectiveBaseScale = Math.min(effectiveBaseScale, fitHeightScale);
+    }
+    if (maxWidth > 0 || maxHeight > 0) {
+      effectiveBaseScale = Math.max(0.2, effectiveBaseScale);
+    }
   }
   const renderScale = effectiveBaseScale * zoom;
   const viewport = page.getViewport({ scale: renderScale });
@@ -295,7 +308,7 @@ export function createPdfPageRenderer({
     pdfDocument,
     pageNumber,
     baseScale,
-    { zoom = 1, maxWidth = 0, maxHeight = 0 } = {}
+    { zoom = 1, maxWidth = 0, maxHeight = 0, fitContainer = false } = {}
   ) {
     if (isDestroyed) {
       return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
@@ -312,11 +325,11 @@ export function createPdfPageRenderer({
       return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
     }
 
-    // Nếu vùng xem hẹp hơn kích thước 100%, tự co scale cơ sở cho vừa khung xem
+    // Tính viewport theo vùng xem (trên Android tự phóng/thu vừa khít ở mức 100%)
     const { viewport, renderScale, cssWidth, cssHeight } = computePageViewport(
       page,
       baseScale,
-      { zoom, maxWidth, maxHeight }
+      { zoom, maxWidth, maxHeight, fitContainer }
     );
     const outputScale = window.devicePixelRatio || 1;
 

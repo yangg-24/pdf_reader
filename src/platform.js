@@ -3,6 +3,17 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
+// Kiểm tra nền tảng Android để rẽ nhánh hành vi riêng, giữ nguyên bản web
+export function isAndroidPlatform() {
+  return Capacitor.getPlatform() === 'android';
+}
+
+export function applyPlatformClass() {
+  if (typeof document !== 'undefined' && isAndroidPlatform()) {
+    document.documentElement.classList.add('platform-android');
+  }
+}
+
 function sanitizeFileName(fileName) {
   const cleaned = String(fileName ?? '')
     .normalize('NFC')
