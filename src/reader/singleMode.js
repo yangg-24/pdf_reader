@@ -7,6 +7,7 @@ const TAP_MAX_DISTANCE_PX = 12;
 // Chế độ đọc 1 trang: chạm nửa phải để sang trang sau, nửa trái để về trang trước
 export function createSingleMode({
   viewerContainerEl,
+  scrollContainerEl = viewerContainerEl,
   getAvailableWidth,
   getAvailableHeight,
   fitContainer = false,
@@ -141,13 +142,13 @@ export function createSingleMode({
       return;
     }
     const pageRect = pageView.pageEl.getBoundingClientRect();
-    const containerRect = viewerContainerEl.getBoundingClientRect();
+    const containerRect = scrollContainerEl.getBoundingClientRect();
     const currentMidX = pageRect.left + zoomAnchor.relX * pageRect.width;
     const currentMidY = pageRect.top + zoomAnchor.relY * pageRect.height;
     const desiredMidX = containerRect.left + zoomAnchor.targetViewerX;
     const desiredMidY = containerRect.top + zoomAnchor.targetViewerY;
-    viewerContainerEl.scrollLeft += currentMidX - desiredMidX;
-    viewerContainerEl.scrollTop += currentMidY - desiredMidY;
+    scrollContainerEl.scrollLeft += currentMidX - desiredMidX;
+    scrollContainerEl.scrollTop += currentMidY - desiredMidY;
   }
 
   async function renderCurrent({ zoomAnchor = null, resetScroll = false } = {}) {
@@ -181,8 +182,8 @@ export function createSingleMode({
       }
 
       if (resetScroll) {
-        viewerContainerEl.scrollTop = 0;
-        viewerContainerEl.scrollLeft = 0;
+        scrollContainerEl.scrollTop = 0;
+        scrollContainerEl.scrollLeft = 0;
       } else if (zoomAnchor) {
         applyZoomAnchor(zoomAnchor);
       }

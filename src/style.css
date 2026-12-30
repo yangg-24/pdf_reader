@@ -1308,35 +1308,53 @@ body.keyboard-open .workspace {
   }
 }
 
-/* Android: trang luôn canh giữa trọn vùng đọc ở mức 100%, vẫn cuộn được 4 phía khi zoom lớn */
+/* Android: trang luôn khớp trọn tối đa vùng đọc dưới thanh công cụ ở mức 100%,
+   canh giữa tuyệt đối khi vừa khung và cuộn đủ 4 phía (không cắt mép trái/trên) khi zoom lớn */
 .platform-android .viewer-container {
-  align-items: center;
+  align-items: flex-start;
 }
 
-.platform-android .reader-stage-host {
+.platform-android .viewer-container.mode-single,
+.platform-android .viewer-container.mode-spread {
+  padding: 6px 8px calc(44px + env(safe-area-inset-bottom, 0px));
+}
+
+.platform-android .viewer-container.mode-single .reader-stage-host,
+.platform-android .viewer-container.mode-spread .reader-stage-host {
+  width: max-content;
+  min-width: 100%;
   min-height: 100%;
-  align-items: center;
+  align-items: stretch;
 }
 
-.platform-android .reader-single-stage {
+.platform-android .reader-single-stage,
+.platform-android .reader-spread-stage {
   flex: 1 0 auto;
+  width: max-content;
+  min-width: 100%;
   min-height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.platform-android .single-pdf-page {
-  margin: auto;
-}
-
-.platform-android .reader-spread-stage {
-  flex: 1 0 auto;
-  min-height: 100%;
-}
-
+.platform-android .single-pdf-page,
 .platform-android .spread-book-frame {
   margin: auto;
+  flex-shrink: 0;
+}
+
+/* Chế độ 2 trang trên Android khi ở mức 100%: cho phép vuốt ngang lật ở bất kỳ đâu trên mặt trang/chữ */
+.platform-android .viewer-container.mode-spread:not(.is-zoomed),
+.platform-android .viewer-container.mode-spread:not(.is-zoomed) .spread-book-frame,
+.platform-android .viewer-container.mode-spread:not(.is-zoomed) .pdf-page,
+.platform-android .viewer-container.mode-spread:not(.is-zoomed) .textLayer,
+.platform-android .viewer-container.mode-spread:not(.is-zoomed) .textLayer span {
+  touch-action: pan-y;
+}
+
+.platform-android .flip-stage.is-active {
+  touch-action: pan-y;
 }
 
 /* Nút mở màn Mục tiêu đọc trên Thư viện (chỉ hiện trên Android) */

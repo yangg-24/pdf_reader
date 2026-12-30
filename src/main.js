@@ -319,6 +319,7 @@ async function openActiveMode(loadId, { page = state.currentPage, zoom = state.z
   }
 
   activeModeController = createModeController(state.mode);
+  syncModeClasses();
   emptyStateEl.hidden = true;
   readerStageHostEl.hidden = false;
   lastViewerWidth = getAvailableViewerWidth();
@@ -337,6 +338,21 @@ async function openActiveMode(loadId, { page = state.currentPage, zoom = state.z
     return false;
   }
   updateToolbar();
+  // Trên Android, kiểm tra lại sau 1 frame nếu thanh công cụ vừa đổi chiều cao sau khi cập nhật nhãn
+  if (isAndroid && opened) {
+    requestAnimationFrame(() => {
+      if (loadId !== activeLoadId || !state.pdfDocument || !activeModeController) {
+        return;
+      }
+      const nextW = getAvailableViewerWidth();
+      const nextH = getAvailableViewerHeight();
+      if (Math.abs(nextW - lastViewerWidth) > 2 || Math.abs(nextH - lastViewerHeight) > 2) {
+        lastViewerWidth = nextW;
+        lastViewerHeight = nextH;
+        void activeModeController.relayout({ zoom: state.zoom, resetScroll: true });
+      }
+    });
+  }
   return opened;
 }
 

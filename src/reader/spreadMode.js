@@ -621,15 +621,52 @@ export function createSpreadMode({
     return slot;
   }
 
+  function getFlipSlotWidth() {
+    return isAndroid && baseSlotWidth > 0 ? baseSlotWidth : slotWidth;
+  }
+
+  function getFlipSlotHeight() {
+    return isAndroid && baseSlotHeight > 0 ? baseSlotHeight : slotHeight;
+  }
+
+  // Giữ kích thước ảnh lật ổn định ở baseSlotWidth x baseSlotHeight trên Android
+  // rồi scale CSS overlay theo zoom để lật trang luôn mượt kể cả khi đang phóng to.
+  function syncFlipStageScale() {
+    if (!activePool) {
+      return;
+    }
+    const flipW = getFlipSlotWidth();
+    const flipH = getFlipSlotHeight();
+    if (!isAndroid || flipW <= 0 || flipH <= 0 || slotWidth <= 0 || slotHeight <= 0) {
+      activePool.stageEl.style.width = '';
+      activePool.stageEl.style.height = '';
+      activePool.stageEl.style.transformOrigin = '';
+      activePool.stageEl.style.transform = '';
+      return;
+    }
+    const totalFlipW = useTwoPage ? flipW * 2 : flipW;
+    const scaleX = slotWidth / flipW;
+    const scaleY = slotHeight / flipH;
+    activePool.stageEl.style.width = `${totalFlipW}px`;
+    activePool.stageEl.style.height = `${flipH}px`;
+    activePool.stageEl.style.transformOrigin = '0 0';
+    activePool.stageEl.style.transform =
+      Math.abs(scaleX - 1) > 0.001 || Math.abs(scaleY - 1) > 0.001
+        ? `scale(${scaleX}, ${scaleY})`
+        : '';
+  }
+
   // Chụp nhanh canvas đang hiển thị (đặt giữa ô nền trắng đúng tỉ lệ, không kéo méo trang khác khổ)
   async function captureViewSnapshot(view, pageNum, scaleKey) {
+    const flipW = getFlipSlotWidth();
+    const flipH = getFlipSlotHeight();
     if (
       !view ||
       view.getPageNumber() !== pageNum ||
       !view.hasBitmap() ||
       view.isRendering() ||
-      slotWidth <= 0 ||
-      slotHeight <= 0
+      flipW <= 0 ||
+      flipH <= 0
     ) {
       return null;
     }
@@ -639,8 +676,8 @@ export function createSpreadMode({
     }
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const targetW = Math.max(1, Math.min(MAX_SNAPSHOT_WIDTH_PX, Math.round(slotWidth * dpr)));
-    const targetH = Math.max(1, Math.round((targetW * slotHeight) / slotWidth));
+    const targetW = Math.max(1, Math.min(MAX_SNAPSHOT_WIDTH_PX, Math.round(flipW * dpr)));
+    const targetH = Math.max(1, Math.round((targetW * flipH) / flipW));
 
     const offscreen = document.createElement('canvas');
     offscreen.width = targetW;
@@ -663,7 +700,7 @@ export function createSpreadMode({
     const drawY = (targetH - drawH) / 2;
     ctx.drawImage(view.canvasEl, drawX, drawY, drawW, drawH);
 
-    const entry = await canvasToImageEntry(offscreen, slotWidth, slotHeight, scaleKey);
+    const entry = await canvasToImageEntry(offscreen, flipW, flipH, scaleKey);
     offscreen.width = 0;
     offscreen.height = 0;
     if (!entry) {
@@ -712,10 +749,12 @@ export function createSpreadMode({
           return null;
         }
 
+        const flipW = getFlipSlotWidth();
+        const flipH = getFlipSlotHeight();
         const vp = computePageViewport(page, PixelsPerInch.PDF_TO_CSS_UNITS, {
           zoom: 1,
-          maxWidth: slotWidth,
-          maxHeight: slotHeight,
+          maxWidth: flipW,
+          maxHeight: flipH,
           fitContainer,
         });
         if (vp.cssWidth <= 0 || vp.cssHeight <= 0) {
@@ -723,9 +762,9 @@ export function createSpreadMode({
         }
 
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const outW = Math.max(1, Math.min(MAX_SNAPSHOT_WIDTH_PX, Math.round(slotWidth * dpr)));
-        const outH = Math.max(1, Math.round((outW * slotHeight) / slotWidth));
-        const scaleFactor = outW / slotWidth;
+        const outW = Math.max(1, Math.min(MAX_SNAPSHOT_WIDTH_PX, Math.round(flipW * dpr)));
+        const outH = Math.max(1, Math.round((outW * flipH) / flipW));
+        const scaleFactor = outW / flipW;
 
         const offscreen = document.createElement('canvas');
         offscreen.width = outW;
@@ -759,7 +798,7 @@ export function createSpreadMode({
             return null;
           }
 
-          const entry = await canvasToImageEntry(offscreen, slotWidth, slotHeight, expectedScaleKey);
+          const entry = await canvasToImageEntry(offscreen, flipW, flipH, expectedScaleKey);
           if (!entry) {
             return null;
           }
@@ -795,7 +834,7 @@ export function createSpreadMode({
       clearTimeout(preRenderTimerId);
       preRenderTimerId = null;
     }
-    if (isDestroyed || !pdfDocument || totalPages <= 1 || zoom > 1.01) {
+    if (isDestroyed || !pdfDocument || totalPages <= 1 || (!isAndroid && zoom > 1.01)) {
       return;
     }
     const seq = ++preRenderSeq;
@@ -883,9 +922,12 @@ export function createSpreadMode({
   }
 
   function mountSlots(slots, activeIndex, { forceRebuild = false } = {}) {
-    if (!activePool || slotWidth <= 0 || slotHeight <= 0 || slots.length < 2) {
+    const flipW = getFlipSlotWidth();
+    const flipH = getFlipSlotHeight();
+    if (!activePool || flipW <= 0 || flipH <= 0 || slots.length < 2) {
       return;
     }
+    syncFlipStageScale();
     // Trên Android, nếu các slot và kích thước đang khớp thì chỉ cập nhật ảnh tại chỗ và turnToPage
     // để tránh gọi updateFromHtml() rebuild lại toàn bộ DOM của PageFlip
     if (
@@ -918,7 +960,7 @@ export function createSpreadMode({
     mountedScaleKey = currentScaleKey;
     mountedSlotImgs.clear();
     const elements = slots.map((p) => createFlipSlotElement(p));
-    ensureFlipInstance(activePool, slotWidth, slotHeight, elements, activeIndex, flipDurationMs);
+    ensureFlipInstance(activePool, flipW, flipH, elements, activeIndex, flipDurationMs);
     if (perfStats) {
       perfStats.lastUpdateHtmlMs = Math.round((performance.now() - t0) * 10) / 10;
     }
@@ -1032,7 +1074,9 @@ export function createSpreadMode({
       return false;
     }
 
-    const nextScaleKey = makeScaleKey(dims.width, dims.height, useTwoPage);
+    const nextScaleKey = isAndroid
+      ? makeScaleKey(dims.baseWidth, dims.baseHeight, useTwoPage)
+      : makeScaleKey(dims.width, dims.height, useTwoPage);
     const scaleChanged = nextScaleKey !== currentScaleKey || layoutChanged;
     baseSlotWidth = dims.baseWidth;
     baseSlotHeight = dims.baseHeight;
@@ -1048,6 +1092,7 @@ export function createSpreadMode({
     bookFrameEl.classList.toggle('is-two-page', useTwoPage);
     bookFrameEl.style.width = `${useTwoPage ? slotWidth * 2 : slotWidth}px`;
     bookFrameEl.style.height = `${slotHeight}px`;
+    syncFlipStageScale();
 
     leftHostEl.style.width = `${slotWidth}px`;
     leftHostEl.style.height = `${slotHeight}px`;
@@ -1146,7 +1191,7 @@ export function createSpreadMode({
         lastRenderedAnchorPage = resolvedAnchor;
         desiredAnchorPage = resolvedAnchor;
 
-        if (zoom <= 1.01 && totalPages >= 2) {
+        if ((isAndroid || zoom <= 1.01) && totalPages >= 2) {
           evictImagesOutside(getNeighborPagesToKeep(resolvedAnchor));
           const captures = [];
           if (useTwoPage) {
@@ -1162,7 +1207,7 @@ export function createSpreadMode({
               !isPreparingFlip &&
               !isRealRendering &&
               visualAnchorPage === resolvedAnchor &&
-              zoom <= 1.01
+              (isAndroid || zoom <= 1.01)
             ) {
               const { slots, activeIndex } = computeWindow(resolvedAnchor);
               mountSlots(slots, activeIndex);
@@ -1191,7 +1236,7 @@ export function createSpreadMode({
   function settleIdleOverlay(anchorPage) {
     clearSettleRemountTimer();
     updateFlipOverlayVisibility(false);
-    if (isDestroyed || !pdfDocument || totalPages < 2 || zoom > 1.01) {
+    if (isDestroyed || !pdfDocument || totalPages < 2 || (!isAndroid && zoom > 1.01)) {
       return;
     }
     visualAnchorPage = anchorPage;
@@ -1234,7 +1279,11 @@ export function createSpreadMode({
     const renderStart = perfStats ? performance.now() : 0;
     let renderedOk = false;
     try {
-      renderedOk = await renderVisiblePages({ anchorPage: targetAnchor, isFromFlip: true });
+      renderedOk = await renderVisiblePages({
+        anchorPage: targetAnchor,
+        isFromFlip: true,
+        resetScroll: isAndroid && zoom > 1.01,
+      });
       if (perfStats) {
         perfStats.lastRealRenderMs = Math.round((performance.now() - renderStart) * 10) / 10;
       }
@@ -1368,8 +1417,9 @@ export function createSpreadMode({
       return false;
     }
 
-    // Khi đang zoom > 1.01: đổi trang tức thì không hiệu ứng
-    if (zoom > 1.01) {
+    // Trên web khi zoom > 1.01: đổi trang tức thì không hiệu ứng.
+    // Trên Android: vẫn chạy hiệu ứng lật PageFlip mượt ở mọi mức zoom.
+    if (!isAndroid && zoom > 1.01) {
       void renderVisiblePages({ anchorPage: targetAnchor, resetScroll: true });
       return true;
     }
@@ -1402,12 +1452,15 @@ export function createSpreadMode({
       perfStats.flips += 1;
     }
 
+    const flipW = getFlipSlotWidth();
+    const flipH = getFlipSlotHeight();
     if (arePagesReady(requiredPages)) {
       isPreparingFlip = false;
       evictImagesOutside(getNeighborPagesToKeep(targetAnchor, requiredPages));
       mountTransition(fromAnchor, targetAnchor);
-      syncPoolDimensions(activePool, slotWidth, slotHeight);
-      forceValidBoundsRect(activePool, slotWidth, slotHeight);
+      syncPoolDimensions(activePool, flipW, flipH);
+      forceValidBoundsRect(activePool, flipW, flipH);
+      syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
       startFrameGapProbe();
@@ -1424,8 +1477,9 @@ export function createSpreadMode({
       isPreparingFlip = false;
       evictImagesOutside(getNeighborPagesToKeep(targetAnchor, requiredPages));
       mountTransition(fromAnchor, targetAnchor);
-      syncPoolDimensions(activePool, slotWidth, slotHeight);
-      forceValidBoundsRect(activePool, slotWidth, slotHeight);
+      syncPoolDimensions(activePool, flipW, flipH);
+      forceValidBoundsRect(activePool, flipW, flipH);
+      syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
       startFrameGapProbe();
@@ -1455,8 +1509,9 @@ export function createSpreadMode({
       }
       evictImagesOutside(getNeighborPagesToKeep(targetAnchor, requiredPages));
       mountTransition(fromAnchor, targetAnchor);
-      syncPoolDimensions(activePool, slotWidth, slotHeight);
-      forceValidBoundsRect(activePool, slotWidth, slotHeight);
+      syncPoolDimensions(activePool, flipW, flipH);
+      forceValidBoundsRect(activePool, flipW, flipH);
+      syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
       startFrameGapProbe();
@@ -1501,17 +1556,39 @@ export function createSpreadMode({
   }
 
   function toBookPoint(clientX, clientY, directionHint = null) {
+    const flipW = getFlipSlotWidth();
+    const flipH = getFlipSlotHeight();
+    const bookTotalW = useTwoPage ? flipW * 2 : flipW;
     const rect = bookFrameEl.getBoundingClientRect();
-    const width = rect.width || (useTwoPage ? slotWidth * 2 : slotWidth);
-    const height = rect.height || slotHeight;
-    let x = clientX - rect.left;
-    const y = Math.min(Math.max(1, clientY - rect.top), Math.max(1, height - 2));
+    const scaleX = rect.width > 0 && bookTotalW > 0 ? rect.width / bookTotalW : 1;
+    const scaleY = rect.height > 0 && flipH > 0 ? rect.height / flipH : 1;
+    let x = (clientX - rect.left) / scaleX;
+    const y = Math.min(Math.max(1, (clientY - rect.top) / scaleY), Math.max(1, flipH - 2));
     if (directionHint === 'prev') {
-      x = Math.min(Math.max(1, x), width * 0.15);
+      x = Math.min(Math.max(1, x), bookTotalW * 0.15);
     } else if (directionHint === 'next') {
-      x = Math.max(Math.min(width - 1, x), width * 0.85);
+      x = Math.max(Math.min(bookTotalW - 1, x), bookTotalW * 0.85);
     }
     return { x, y };
+  }
+
+  // Khi đang zoom > 1.01 trên Android, chỉ cho phép vuốt lật khi chạm ở mép 15%
+  // hoặc đã cuộn sát biên theo hướng vuốt để không xung đột với thao tác kéo xem chữ.
+  function canSwipeFlipWhenZoomed(edgeDir, dir) {
+    if (edgeDir) {
+      return edgeDir === dir;
+    }
+    const maxScrollLeft = Math.max(0, scrollContainerEl.scrollWidth - scrollContainerEl.clientWidth);
+    if (maxScrollLeft <= 4) {
+      return true;
+    }
+    if (dir === 'prev' && scrollContainerEl.scrollLeft <= 4) {
+      return true;
+    }
+    if (dir === 'next' && scrollContainerEl.scrollLeft >= maxScrollLeft - 4) {
+      return true;
+    }
+    return false;
   }
 
   function beginDrag(activeGesture, clientX, clientY) {
@@ -1622,8 +1699,8 @@ export function createSpreadMode({
       cancelGesture();
       return;
     }
-    // Khi đang zoom > 1.01, vuốt dùng để kéo xem trang chứ không lật
-    if (zoom > 1.01) {
+    // Trên web khi đang zoom > 1.01, vuốt chỉ dùng để kéo xem trang
+    if (!isAndroid && zoom > 1.01) {
       return;
     }
 
@@ -1638,7 +1715,9 @@ export function createSpreadMode({
         return;
       }
       const elapsed = Date.now() - gesture.startTime;
-      if (Math.abs(dy) > swipeStartDistancePx && Math.abs(dy) > Math.abs(dx)) {
+      const cancelDyThreshold = isAndroid && zoom <= 1.01 ? 20 : swipeStartDistancePx;
+      const cancelDyRatio = isAndroid && zoom <= 1.01 ? 1.4 : 1;
+      if (Math.abs(dy) > cancelDyThreshold && Math.abs(dy) > Math.abs(dx) * cancelDyRatio) {
         gesture = null;
         return;
       }
@@ -1653,6 +1732,10 @@ export function createSpreadMode({
       }
 
       const dir = dx < 0 ? 'next' : 'prev';
+      if (isAndroid && zoom > 1.01 && !canSwipeFlipWhenZoomed(gesture.edgeDir, dir)) {
+        gesture = null;
+        return;
+      }
       const targetAnchor = getAdjacentAnchor(gesture.fromAnchor, dir === 'next' ? 1 : -1);
       if (!targetAnchor) {
         gesture = null;
@@ -1784,8 +1867,20 @@ export function createSpreadMode({
   }
 
   function handleTouchMovePreventScroll(event) {
-    if (gesture?.mode === 'dragging' && event.cancelable) {
+    if (!gesture || !event.cancelable) {
+      return;
+    }
+    if (gesture.mode === 'dragging') {
       event.preventDefault();
+      return;
+    }
+    // Khi zoom > 1.01 trên Android và kéo từ vùng mép 15%, ngăn WebView cướp cử chỉ sang scroll ngang
+    if (isAndroid && zoom > 1.01 && gesture.mode === 'pending' && gesture.edgeDir && event.touches?.[0]) {
+      const dx = event.touches[0].clientX - gesture.startX;
+      const dy = event.touches[0].clientY - gesture.startY;
+      if (Math.abs(dx) > 4 && Math.abs(dx) >= Math.abs(dy)) {
+        event.preventDefault();
+      }
     }
   }
 
@@ -1888,10 +1983,16 @@ export function createSpreadMode({
     // Tách stage bền vững khỏi bookFrameEl trước khi gỡ stageEl — TUYỆT ĐỐI không gọi pageFlip.destroy()
     if (flipPool.single) {
       flipPool.single.stageEl.classList.remove('is-active');
+      flipPool.single.stageEl.style.transform = '';
+      flipPool.single.stageEl.style.width = '';
+      flipPool.single.stageEl.style.height = '';
       flipPool.single.stageEl.remove();
     }
     if (flipPool.spread) {
       flipPool.spread.stageEl.classList.remove('is-active');
+      flipPool.spread.stageEl.style.transform = '';
+      flipPool.spread.stageEl.style.width = '';
+      flipPool.spread.stageEl.style.height = '';
       flipPool.spread.stageEl.remove();
     }
     activePool = null;
