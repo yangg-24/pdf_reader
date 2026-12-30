@@ -1,11 +1,17 @@
 import { PixelsPerInch } from 'pdfjs-dist';
 import { createPageView } from './pageView.js';
 
-// Chế độ đọc 1 trang: chỉ đổi trang bằng nút trước/sau, hiện ngay, tắt vuốt và chạm mép
+const TAP_MAX_DURATION_MS = 280;
+const TAP_MAX_DISTANCE_PX = 12;
+
+// Chế độ đọc 1 trang: chạm nửa phải để sang trang sau, nửa trái để về trang trước
 export function createSingleMode({
   viewerContainerEl,
   getAvailableWidth,
   getEntriesByPage,
+  isAddWordVisible,
+  isDialogOpen,
+  isModeMenuOpen,
   onPageChange,
   onScanNotice,
   onRenderError,
@@ -22,6 +28,8 @@ export function createSingleMode({
   let activeLoadId = 0;
   let renderSeq = 0;
   let isDestroyed = false;
+  const activePointerIds = new Set();
+  let tap = null;
 
   function ensureStage() {
     if (stageEl && pageView) {
@@ -32,6 +40,98 @@ export function createSingleMode({
     pageView = createPageView({ className: 'single-pdf-page' });
     stageEl.append(pageView.pageEl);
     viewerContainerEl.append(stageEl);
+    attachTapListeners();
+  }
+
+  // Chụp trạng thái bị chặn ngay lúc pointerdown theo yêu cầu
+  function isTapBlocked() {
+    if (isDestroyed || !pdfDocument || totalPages < 2) {
+      return true;
+    }
+    if (isAddWordVisible?.() || isDialogOpen?.() || isModeMenuOpen?.()) {
+      return true;
+    }
+    const selection = window.getSelection();
+    return Boolean(selection && !selection.isCollapsed && selection.toString().trim().length > 0);
+  }
+
+  function handlePointerDown(event) {
+    activePointerIds.add(event.pointerId);
+    if (activePointerIds.size > 1) {
+      tap = null;
+      return;
+    }
+    if (event.button !== undefined && event.button !== 0) {
+      tap = null;
+      return;
+    }
+    tap = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: Date.now(),
+      blocked: isTapBlocked(),
+      movedTooFar: false,
+    };
+  }
+
+  function handlePointerMove(event) {
+    if (!tap || tap.pointerId !== event.pointerId) {
+      return;
+    }
+    if (Math.hypot(event.clientX - tap.startX, event.clientY - tap.startY) > TAP_MAX_DISTANCE_PX) {
+      tap.movedTooFar = true;
+    }
+  }
+
+  function handlePointerUp(event) {
+    activePointerIds.delete(event.pointerId);
+    if (!tap || tap.pointerId !== event.pointerId) {
+      return;
+    }
+    const currentTap = tap;
+    tap = null;
+    if (currentTap.blocked || currentTap.movedTooFar || activePointerIds.size > 0) {
+      return;
+    }
+    const elapsed = Date.now() - currentTap.startTime;
+    const dx = event.clientX - currentTap.startX;
+    const dy = event.clientY - currentTap.startY;
+    if (elapsed > TAP_MAX_DURATION_MS || Math.hypot(dx, dy) > TAP_MAX_DISTANCE_PX) {
+      return;
+    }
+    const rect = viewerContainerEl.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return;
+    }
+    // Chạm nửa phải -> trang sau, nửa trái -> trang trước
+    const targetPage =
+      event.clientX >= rect.left + rect.width / 2 ? currentPage + 1 : currentPage - 1;
+    if (targetPage < 1 || targetPage > totalPages) {
+      return;
+    }
+    void goToPage(targetPage);
+  }
+
+  function handlePointerCancel(event) {
+    activePointerIds.delete(event.pointerId);
+    if (tap?.pointerId === event.pointerId) {
+      tap = null;
+    }
+  }
+
+  function attachTapListeners() {
+    viewerContainerEl.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
+  }
+
+  function detachTapListeners() {
+    viewerContainerEl.removeEventListener('pointerdown', handlePointerDown);
+    window.removeEventListener('pointermove', handlePointerMove);
+    window.removeEventListener('pointerup', handlePointerUp);
+    window.removeEventListener('pointercancel', handlePointerCancel);
   }
 
   function applyZoomAnchor(zoomAnchor) {
@@ -161,6 +261,9 @@ export function createSingleMode({
   async function destroy() {
     isDestroyed = true;
     renderSeq += 1;
+    detachTapListeners();
+    activePointerIds.clear();
+    tap = null;
     pdfDocument = null;
     docId = null;
     currentPage = 0;

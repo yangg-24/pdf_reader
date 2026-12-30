@@ -58,9 +58,6 @@ const deleteCancelBtn = document.getElementById('delete-book-cancel-btn');
 
 const backToLibraryBtn = document.getElementById('back-to-library-btn');
 const fileNameEl = document.getElementById('file-name');
-const toolbarPageNavEl = document.getElementById('toolbar-page-nav');
-const prevPageBtn = document.getElementById('prev-page-btn');
-const nextPageBtn = document.getElementById('next-page-btn');
 const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomInBtn = document.getElementById('zoom-in-btn');
 const zoomIndicatorEl = document.getElementById('zoom-indicator');
@@ -178,7 +175,6 @@ function getAvailableViewerHeight() {
 function syncModeClasses() {
   viewerContainerEl.classList.remove('mode-single', 'mode-spread', 'mode-continuous');
   viewerContainerEl.classList.add(`mode-${state.mode}`);
-  toolbarPageNavEl.hidden = state.mode !== 'single';
 }
 
 function updateToolbar() {
@@ -186,10 +182,6 @@ function updateToolbar() {
   syncModeClasses();
   zoomIndicatorEl.textContent = `${Math.round(state.zoom * 100)}%`;
 
-  const canPrev = activeModeController?.canStepPrev?.() ?? state.currentPage > 1;
-  const canNext = activeModeController?.canStepNext?.() ?? state.currentPage < state.totalPages;
-  prevPageBtn.disabled = !hasDoc || !canPrev;
-  nextPageBtn.disabled = !hasDoc || !canNext;
   zoomOutBtn.disabled = !hasDoc || state.zoom <= MIN_ZOOM;
   zoomInBtn.disabled = !hasDoc || state.zoom >= MAX_ZOOM;
 
@@ -219,6 +211,7 @@ function createModeController(mode) {
     isBlockedByKeyboard: () => isEditableTarget(document.activeElement),
     isAddWordVisible: () => !addWordBarEl.hidden,
     isDialogOpen: () => libraryView.isDeleteDialogOpen(),
+    isModeMenuOpen: () => modeMenu.isOpen(),
     isWordPanelOpen: () => state.isWordPanelOpen,
     onPageChange: ({ page, totalPages, label }) => {
       state.currentPage = page;
@@ -778,20 +771,6 @@ backToLibraryBtn.addEventListener('click', () => {
   void returnToLibrary();
 });
 
-prevPageBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || !activeModeController) {
-    return;
-  }
-  void activeModeController.stepPage?.(-1);
-});
-
-nextPageBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || !activeModeController) {
-    return;
-  }
-  void activeModeController.stepPage?.(1);
-});
-
 zoomOutBtn.addEventListener('click', () => {
   if (!state.pdfDocument || state.zoom <= MIN_ZOOM || !activeModeController) {
     return;
@@ -969,6 +948,20 @@ window.addEventListener('keydown', (event) => {
   if (state.screen === 'reader' && (event.key === 'w' || event.key === 'W')) {
     event.preventDefault();
     setWordPanelOpen(!state.isWordPanelOpen);
+    return;
+  }
+  // Phím mũi tên trái/phải để lật trang khi đang đọc
+  if (state.screen === 'reader' && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    if (!state.pdfDocument || !activeModeController) {
+      return;
+    }
+    event.preventDefault();
+    const delta = event.key === 'ArrowRight' ? 1 : -1;
+    if (typeof activeModeController.stepPage === 'function') {
+      void activeModeController.stepPage(delta);
+    } else {
+      activeModeController.flipBy?.(delta);
+    }
   }
 });
 
