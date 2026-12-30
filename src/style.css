@@ -202,6 +202,65 @@ body.keyboard-open .workspace {
   box-shadow: none;
 }
 
+.reader-spread-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100%;
+}
+
+.spread-book-frame {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0 auto;
+  transform-origin: 0 0;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  background-color: #ffffff;
+}
+
+.spread-book-frame.is-two-page::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.spread-page-host {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+.spread-page-host[hidden] {
+  display: none;
+}
+
+.spread-page-host.is-blank {
+  background-color: #fafafa;
+}
+
+.spread-pdf-page {
+  margin: 0;
+  box-shadow: none;
+}
+
+.flip-page--blank {
+  background-color: #fafafa;
+}
+
 .empty-state {
   margin: 48px auto;
   font-size: 15px;
@@ -261,8 +320,21 @@ body.keyboard-open .workspace {
 }
 
 .flip-book {
+  position: relative;
   width: 100%;
   height: 100%;
+}
+
+.flip-book .stf__wrapper,
+.flip-book .stf__block {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.flip-book .stf__item {
+  position: absolute;
+  overflow: hidden;
 }
 
 .flip-page {
