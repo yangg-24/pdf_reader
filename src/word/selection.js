@@ -1,3 +1,5 @@
+import { normalizeUnicode } from 'pdfjs-dist';
+
 const MAX_SELECTION_LENGTH = 100;
 const MIN_RECT_SIZE = 0.5;
 const BUTTON_GAP = 8;
@@ -228,7 +230,10 @@ export function createSelectionController({
       return { status: 'empty' };
     }
 
-    const normalizedText = range.toString().replace(/\s+/g, ' ').trim().normalize('NFC');
+    const normalizedText = normalizeUnicode(range.toString())
+      .replace(/\s+/g, ' ')
+      .trim()
+      .normalize('NFC');
     if (!normalizedText) {
       return { status: 'empty' };
     }

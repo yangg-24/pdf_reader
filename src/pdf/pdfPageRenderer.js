@@ -1,5 +1,169 @@
 import { AbortException, RenderingCancelledException, TextLayer } from 'pdfjs-dist';
 
+// Một listener chọn chữ dùng chung cho mọi text layer (giống TextLayerBuilder của pdf.js)
+const selectionLayers = new Map(); // textLayerContainer -> endOfContent
+let selectionListenerAC = null;
+
+// Trả .endOfContent về cuối và bỏ trạng thái đang chọn của một text layer
+function resetSelectionLayer(textLayerContainer) {
+  const endOfContent = selectionLayers.get(textLayerContainer);
+  if (endOfContent) {
+    textLayerContainer.append(endOfContent);
+    endOfContent.style.width = '';
+    endOfContent.style.height = '';
+    endOfContent.style.userSelect = '';
+  }
+  textLayerContainer.classList.remove('selecting');
+}
+
+function resetAllSelectionLayers() {
+  for (const textLayerContainer of selectionLayers.keys()) {
+    resetSelectionLayer(textLayerContainer);
+  }
+}
+
+function enableGlobalSelectionListener() {
+  if (selectionListenerAC) {
+    return;
+  }
+  selectionListenerAC = new AbortController();
+  const { signal } = selectionListenerAC;
+  let isPointerDown = false;
+
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      isPointerDown = true;
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'pointerup',
+    () => {
+      isPointerDown = false;
+      resetAllSelectionLayers();
+    },
+    { signal }
+  );
+  window.addEventListener(
+    'blur',
+    () => {
+      isPointerDown = false;
+      resetAllSelectionLayers();
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'keyup',
+    () => {
+      if (!isPointerDown) {
+        resetAllSelectionLayers();
+      }
+    },
+    { signal }
+  );
+
+  let isFirefoxOrModernChromium;
+  let prevRange;
+
+  document.addEventListener(
+    'selectionchange',
+    () => {
+      if (selectionLayers.size === 0) {
+        return;
+      }
+      const selection = document.getSelection();
+      if (!selection || selection.rangeCount === 0) {
+        resetAllSelectionLayers();
+        return;
+      }
+
+      const activeTextLayers = new Set();
+      for (let i = 0; i < selection.rangeCount; i += 1) {
+        const range = selection.getRangeAt(i);
+        if (range.collapsed && !isPointerDown) {
+          continue;
+        }
+        for (const textLayerContainer of selectionLayers.keys()) {
+          if (!activeTextLayers.has(textLayerContainer) && range.intersectsNode(textLayerContainer)) {
+            activeTextLayers.add(textLayerContainer);
+          }
+        }
+      }
+
+      for (const textLayerContainer of selectionLayers.keys()) {
+        if (activeTextLayers.has(textLayerContainer)) {
+          textLayerContainer.classList.add('selecting');
+        } else {
+          resetSelectionLayer(textLayerContainer);
+        }
+      }
+
+      if (isFirefoxOrModernChromium === undefined) {
+        const firstLayer = selectionLayers.keys().next().value;
+        isFirefoxOrModernChromium =
+          getComputedStyle(firstLayer).getPropertyValue('-moz-user-select') === 'none';
+        if (!isFirefoxOrModernChromium) {
+          const chromiumVersion = navigator.userAgentData
+            ? navigator.userAgentData.brands.find(({ brand }) => brand === 'Chromium')?.version
+            : /\bChrome\/(\d+)\b/.exec(navigator.userAgent)?.[1];
+          isFirefoxOrModernChromium = !!chromiumVersion && parseInt(chromiumVersion, 10) >= 148;
+        }
+      }
+      if (isFirefoxOrModernChromium) {
+        return;
+      }
+
+      // Chromium cũ: dời .endOfContent tới đúng vị trí đầu/cuối vùng chọn để kéo chọn mượt
+      const range = selection.getRangeAt(0);
+      const modifyStart =
+        prevRange &&
+        (range.compareBoundaryPoints(Range.END_TO_END, prevRange) === 0 ||
+          range.compareBoundaryPoints(Range.START_TO_END, prevRange) === 0);
+      let anchor = modifyStart ? range.startContainer : range.endContainer;
+      if (anchor.nodeType === Node.TEXT_NODE) {
+        anchor = anchor.parentNode;
+      }
+      if (anchor.classList?.contains('highlight')) {
+        anchor = anchor.parentNode;
+      }
+      if (!modifyStart && range.endOffset === 0) {
+        do {
+          while (!anchor.previousSibling) {
+            anchor = anchor.parentNode;
+          }
+          anchor = anchor.previousSibling;
+        } while (!anchor.childNodes.length);
+      }
+      const parentTextLayer = anchor.parentElement?.closest('.textLayer');
+      const endDiv = selectionLayers.get(parentTextLayer);
+      if (endDiv) {
+        endDiv.style.width = parentTextLayer.style.width;
+        endDiv.style.height = parentTextLayer.style.height;
+        endDiv.style.userSelect = 'text';
+        anchor.parentElement.insertBefore(endDiv, modifyStart ? anchor : anchor.nextSibling);
+      }
+      prevRange = range.cloneRange();
+    },
+    { signal }
+  );
+}
+
+function registerSelectionLayer(textLayerContainer, endOfContent) {
+  selectionLayers.set(textLayerContainer, endOfContent);
+  enableGlobalSelectionListener();
+}
+
+function unregisterSelectionLayer(textLayerContainer) {
+  if (!selectionLayers.delete(textLayerContainer)) {
+    return;
+  }
+  if (selectionLayers.size === 0 && selectionListenerAC) {
+    selectionListenerAC.abort();
+    selectionListenerAC = null;
+  }
+}
+
 // Ghép văn bản của một trang từ TextContent, giữ dấu xuống dòng (hasEOL) để tách câu gần đúng
 function buildPageText(textContent) {
   let result = '';
@@ -68,16 +232,6 @@ export function createPdfPageRenderer({
 
   let isDestroyed = false;
 
-  // Hỗ trợ giới hạn vùng chọn chữ gọn bên trong .textLayer khi kéo chuột
-  function handleMouseDown() {
-    textLayerContainer.classList.add('selecting');
-  }
-  function handleMouseUp() {
-    textLayerContainer.classList.remove('selecting');
-  }
-  textLayerContainer.addEventListener('mousedown', handleMouseDown);
-  window.addEventListener('mouseup', handleMouseUp);
-
   // Chờ promise trong giới hạn thời gian ngắn để tránh treo luồng dọn dẹp
   function settleWithin(promise, timeoutMs = 1000) {
     return Promise.race([
@@ -122,6 +276,7 @@ export function createPdfPageRenderer({
     canvas.style.width = '';
     canvas.style.height = '';
     highlightLayerContainer?.replaceChildren();
+    unregisterSelectionLayer(textLayerContainer);
     textLayerContainer.classList.remove('selecting');
     textLayerContainer.replaceChildren();
   }
@@ -181,6 +336,7 @@ export function createPdfPageRenderer({
 
     const transform = outputScale !== 1 ? [outputScale, 0, 0, outputScale, 0, 0] : null;
 
+    unregisterSelectionLayer(textLayerContainer);
     textLayerContainer.classList.remove('selecting');
     textLayerContainer.replaceChildren();
 
@@ -216,6 +372,7 @@ export function createPdfPageRenderer({
       const endOfContent = document.createElement('div');
       endOfContent.className = 'endOfContent';
       textLayerContainer.append(endOfContent);
+      registerSelectionLayer(textLayerContainer, endOfContent);
 
       const hasSelectableText = activeTextLayer.textContentItemsStr.some(
         (text) => text.trim().length > 0
@@ -252,8 +409,6 @@ export function createPdfPageRenderer({
     }
     isDestroyed = true;
     currentRenderId += 1;
-    textLayerContainer.removeEventListener('mousedown', handleMouseDown);
-    window.removeEventListener('mouseup', handleMouseUp);
     await cancelActiveTasks();
     clear();
   }
