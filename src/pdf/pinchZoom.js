@@ -15,7 +15,8 @@ function getTouchMidpoint(touchA, touchB) {
 
 export function createPinchZoomController({
   viewerContainerEl,
-  pageContainerEl,
+  pageContainerEl = null,
+  getPageContainerEl = null,
   minZoom,
   maxZoom,
   canPinch,
@@ -25,6 +26,7 @@ export function createPinchZoomController({
   onPinchEnd,
 }) {
   let isPinching = false;
+  let activeTargetEl = null;
   let startZoom = 1;
   let currentZoom = 1;
   let startDist = 0;
@@ -35,14 +37,21 @@ export function createPinchZoomController({
   let relX = 0.5;
   let relY = 0.5;
 
+  function resolveTargetEl() {
+    return (typeof getPageContainerEl === 'function' ? getPageContainerEl() : null) || pageContainerEl;
+  }
+
   function clampZoom(value) {
     return Math.min(maxZoom, Math.max(minZoom, value));
   }
 
   function clearPreviewTransform() {
-    pageContainerEl.style.transform = '';
-    pageContainerEl.style.transformOrigin = '';
-    pageContainerEl.style.willChange = '';
+    if (activeTargetEl) {
+      activeTargetEl.style.transform = '';
+      activeTargetEl.style.transformOrigin = '';
+      activeTargetEl.style.willChange = '';
+      activeTargetEl = null;
+    }
   }
 
   function cancelPinch() {
@@ -59,13 +68,19 @@ export function createPinchZoomController({
       return;
     }
 
-    const pageRect = pageContainerEl.getBoundingClientRect();
+    const targetEl = resolveTargetEl();
+    if (!targetEl) {
+      return;
+    }
+
+    const pageRect = targetEl.getBoundingClientRect();
     if (pageRect.width <= 0 || pageRect.height <= 0) {
       return;
     }
 
     const mid = getTouchMidpoint(touchA, touchB);
     isPinching = true;
+    activeTargetEl = targetEl;
     startZoom = clampZoom(getZoom());
     currentZoom = startZoom;
     startDist = dist;
@@ -79,9 +94,9 @@ export function createPinchZoomController({
     relX = anchorPageX / pageRect.width;
     relY = anchorPageY / pageRect.height;
 
-    pageContainerEl.style.willChange = 'transform';
-    pageContainerEl.style.transformOrigin = `${anchorPageX}px ${anchorPageY}px`;
-    pageContainerEl.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
+    activeTargetEl.style.willChange = 'transform';
+    activeTargetEl.style.transformOrigin = `${anchorPageX}px ${anchorPageY}px`;
+    activeTargetEl.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
 
     onPinchStart?.();
   }
@@ -105,7 +120,7 @@ export function createPinchZoomController({
       return;
     }
 
-    if (event.touches.length < 2) {
+    if (event.touches.length < 2 || !activeTargetEl) {
       return;
     }
 
@@ -126,7 +141,7 @@ export function createPinchZoomController({
     const dx = mid.x - startMidClientX;
     const dy = mid.y - startMidClientY;
 
-    pageContainerEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scaleRatio})`;
+    activeTargetEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${scaleRatio})`;
     onPinchMove?.(currentZoom);
   }
 
@@ -134,6 +149,7 @@ export function createPinchZoomController({
     if (!isPinching) {
       return;
     }
+    const targetEl = activeTargetEl;
     isPinching = false;
     clearPreviewTransform();
 
@@ -145,6 +161,7 @@ export function createPinchZoomController({
     onPinchEnd?.({
       startZoom,
       finalZoom,
+      targetEl,
       anchor: {
         relX,
         relY,

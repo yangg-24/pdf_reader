@@ -45,9 +45,22 @@ function extractContextSentence(pageText, selectedText) {
   return pageText.slice(startIndex, endIndex).replace(/\s+/g, ' ').trim().normalize('NFC');
 }
 
+function getElementFromNode(node) {
+  return node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement ?? null;
+}
+
 function getPageNumberFromNode(node) {
-  const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
-  return element?.closest('[data-page-number]')?.dataset?.pageNumber ?? null;
+  const element = getElementFromNode(node);
+  const raw = element?.closest('[data-page-number]')?.dataset?.pageNumber ?? null;
+  if (!raw) {
+    return null;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function getTextLayerFromNode(node) {
+  return getElementFromNode(node)?.closest('.textLayer') ?? null;
 }
 
 function isEditableElement(element) {
@@ -60,17 +73,43 @@ function isEditableElement(element) {
   return element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.tagName === 'SELECT';
 }
 
-// Quản lý vùng bôi đen trong text layer, kiểm tra hợp lệ và hiển thị nút/thanh "Thêm vào bảng"
+// Trả về số trang đang có vùng chọn không rỗng bên trong viewerContainerEl (nếu có)
+export function getSelectedPageNumbers(viewerContainerEl) {
+  const pages = new Set();
+  if (!viewerContainerEl) {
+    return pages;
+  }
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return pages;
+  }
+  const range = selection.getRangeAt(0);
+  if (viewerContainerEl.contains(range.startContainer)) {
+    const startPage = getPageNumberFromNode(range.startContainer);
+    if (startPage) {
+      pages.add(startPage);
+    }
+  }
+  if (viewerContainerEl.contains(range.endContainer)) {
+    const endPage = getPageNumberFromNode(range.endContainer);
+    if (endPage) {
+      pages.add(endPage);
+    }
+  }
+  return pages;
+}
+
+// Quản lý vùng bôi đen trên mọi text layer trong khung xem, tự xác định trang từ [data-page-number]
 export function createSelectionController({
   viewerContainerEl,
-  pageContainerEl,
-  textLayerEl,
   addBarEl,
   addPreviewEl,
   addButtonEl,
-  getState,
+  getDocId,
+  getPageInfo,
   onAddWord,
   onValidationError,
+  onBarVisibilityChange,
 }) {
   const coarsePointerQuery = window.matchMedia?.('(pointer: coarse)') ?? null;
   let settleTimerId = null;
@@ -78,9 +117,17 @@ export function createSelectionController({
   let lastErrorSignature = '';
   let isPressingAdd = false;
   let pressResetTimerId = null;
+  let lastReportedVisible = false;
 
   function isCoarsePointer() {
     return Boolean(coarsePointerQuery?.matches);
+  }
+
+  function notifyVisibility(visible) {
+    if (lastReportedVisible !== visible) {
+      lastReportedVisible = visible;
+      onBarVisibilityChange?.(visible);
+    }
   }
 
   function clearSettleTimer() {
@@ -107,6 +154,7 @@ export function createSelectionController({
     if (addPreviewEl) {
       addPreviewEl.textContent = '';
     }
+    notifyVisibility(false);
   }
 
   function positionButton(boundingRect, selectedText) {
@@ -114,6 +162,7 @@ export function createSelectionController({
       addPreviewEl.textContent = selectedText;
     }
     addBarEl.hidden = false;
+    notifyVisibility(true);
 
     // Trên màn cảm ứng dùng thanh cố định ở đáy màn hình qua CSS, không đặt tọa độ nổi
     if (isCoarsePointer()) {
@@ -140,9 +189,14 @@ export function createSelectionController({
     addBarEl.style.left = `${Math.round(left)}px`;
   }
 
+  function isNodeInViewerTextLayer(node) {
+    const textLayer = getTextLayerFromNode(node);
+    return Boolean(textLayer && viewerContainerEl.contains(textLayer));
+  }
+
   function analyzeSelection() {
-    const { docId, currentPage, renderScale, pageText } = getState();
-    if (!docId || !currentPage || !renderScale) {
+    const docId = getDocId?.();
+    if (!docId) {
       return { status: 'empty' };
     }
 
@@ -152,8 +206,8 @@ export function createSelectionController({
     }
 
     const range = selection.getRangeAt(0);
-    const startInside = textLayerEl.contains(range.startContainer);
-    const endInside = textLayerEl.contains(range.endContainer);
+    const startInside = isNodeInViewerTextLayer(range.startContainer);
+    const endInside = isNodeInViewerTextLayer(range.endContainer);
 
     // Bỏ qua nếu người dùng đang bôi đen ở phần giao diện khác ngoài text layer
     if (!startInside && !endInside) {
@@ -162,17 +216,16 @@ export function createSelectionController({
 
     const startPage = getPageNumberFromNode(range.startContainer);
     const endPage = getPageNumberFromNode(range.endContainer);
-    if (
-      !startInside ||
-      !endInside ||
-      !startPage ||
-      startPage !== endPage ||
-      startPage !== String(currentPage)
-    ) {
+    if (!startInside || !endInside || !startPage || !endPage || startPage !== endPage) {
       return {
         status: 'error',
         message: 'Chỉ được đánh dấu từ nằm trong một trang PDF, chưa hỗ trợ chọn trải nhiều trang.',
       };
+    }
+
+    const pageInfo = getPageInfo?.(startPage);
+    if (!pageInfo || !pageInfo.pageContainerEl || !pageInfo.renderScale) {
+      return { status: 'empty' };
     }
 
     const normalizedText = range.toString().replace(/\s+/g, ' ').trim().normalize('NFC');
@@ -187,14 +240,14 @@ export function createSelectionController({
       };
     }
 
-    const pageRect = pageContainerEl.getBoundingClientRect();
+    const pageRect = pageInfo.pageContainerEl.getBoundingClientRect();
     const baseRects = Array.from(range.getClientRects())
       .filter((rect) => rect.width > MIN_RECT_SIZE && rect.height > MIN_RECT_SIZE)
       .map((rect) => ({
-        x: (rect.left - pageRect.left) / renderScale,
-        y: (rect.top - pageRect.top) / renderScale,
-        width: rect.width / renderScale,
-        height: rect.height / renderScale,
+        x: (rect.left - pageRect.left) / pageInfo.renderScale,
+        y: (rect.top - pageRect.top) / pageInfo.renderScale,
+        width: rect.width / pageInfo.renderScale,
+        height: rect.height / pageInfo.renderScale,
       }));
 
     if (baseRects.length === 0) {
@@ -204,9 +257,9 @@ export function createSelectionController({
     return {
       status: 'valid',
       docId,
-      page: currentPage,
+      page: startPage,
       text: normalizedText,
-      context: extractContextSentence(pageText, normalizedText),
+      context: extractContextSentence(pageInfo.pageText, normalizedText),
       rects: baseRects,
       boundingRect: range.getBoundingClientRect(),
     };
@@ -216,7 +269,6 @@ export function createSelectionController({
     const result = analyzeSelection();
     if (result.status === 'valid') {
       lastErrorSignature = '';
-      // Lưu sẵn kết quả chọn hợp lệ lúc hiện nút để thêm từ kể cả khi vùng chọn bị xóa
       savedSelection = {
         docId: result.docId,
         text: result.text,
@@ -252,8 +304,8 @@ export function createSelectionController({
     }
 
     const range = selection.getRangeAt(0);
-    const startInside = textLayerEl.contains(range.startContainer);
-    const endInside = textLayerEl.contains(range.endContainer);
+    const startInside = isNodeInViewerTextLayer(range.startContainer);
+    const endInside = isNodeInViewerTextLayer(range.endContainer);
     if (!startInside && !endInside) {
       lastErrorSignature = '';
       hideButton();

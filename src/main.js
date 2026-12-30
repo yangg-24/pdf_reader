@@ -1,11 +1,10 @@
 import 'pdfjs-dist/web/pdf_viewer.css';
 import './style.css';
-import { AbortException, PixelsPerInch, RenderingCancelledException } from 'pdfjs-dist';
 import { initPdfWorker } from './pdf/pdfWorker.js';
 import { cancelActivePdfLoad, loadPdfFromBlob } from './pdf/pdfLoader.js';
-import { createPdfPageRenderer } from './pdf/pdfPageRenderer.js';
-import { createPageFlipController } from './pdf/pageFlipController.js';
 import { createPinchZoomController } from './pdf/pinchZoom.js';
+import { createSingleMode } from './reader/singleMode.js';
+import { createModeMenu, loadSavedReaderMode, saveReaderMode } from './reader/modeMenu.js';
 import { createWordStore } from './word/store.js';
 import {
   addWordsIfMissing,
@@ -27,7 +26,6 @@ import {
 import { exportWordsToExcel } from './word/exportExcel.js';
 import { registerAndroidBackButton, registerAppPauseListener } from './platform.js';
 import { createSelectionController } from './word/selection.js';
-import { createHighlightLayer } from './word/highlights.js';
 import { createWordList } from './word/wordList.js';
 import { formatImportSummary, importPdfFiles } from './library/importBooks.js';
 import { createLibraryView } from './library/libraryView.js';
@@ -58,9 +56,9 @@ const deleteCancelBtn = document.getElementById('delete-book-cancel-btn');
 
 const backToLibraryBtn = document.getElementById('back-to-library-btn');
 const fileNameEl = document.getElementById('file-name');
+const toolbarPageNavEl = document.getElementById('toolbar-page-nav');
 const prevPageBtn = document.getElementById('prev-page-btn');
 const nextPageBtn = document.getElementById('next-page-btn');
-const pageIndicatorEl = document.getElementById('page-indicator');
 const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomInBtn = document.getElementById('zoom-in-btn');
 const zoomIndicatorEl = document.getElementById('zoom-indicator');
@@ -68,12 +66,7 @@ const statusBannerEl = document.getElementById('status-banner');
 const toggleWordPanelBtn = document.getElementById('toggle-word-panel-btn');
 const viewerContainerEl = document.getElementById('viewer-container');
 const emptyStateEl = document.getElementById('empty-state');
-const pdfPageEl = document.getElementById('pdf-page');
-const pdfCanvasEl = document.getElementById('pdf-canvas');
-const highlightLayerEl = document.getElementById('highlight-layer');
-const textLayerEl = document.getElementById('text-layer');
-const flipStageEl = document.getElementById('flip-stage');
-const flipBookEl = document.getElementById('flip-book');
+const readerStageHostEl = document.getElementById('reader-stage-host');
 const addWordBarEl = document.getElementById('add-word-bar');
 const addWordPreviewEl = document.getElementById('add-word-preview');
 const addWordBtnEl = document.getElementById('add-word-btn');
@@ -88,45 +81,38 @@ const wordListEmptyEl = document.getElementById('word-list-empty');
 const wordCountEl = document.getElementById('word-count');
 const toastMessageEl = document.getElementById('toast-message');
 
-const pageRenderer = createPdfPageRenderer({
-  pageContainer: pdfPageEl,
-  canvas: pdfCanvasEl,
-  textLayerContainer: textLayerEl,
-  highlightLayerContainer: highlightLayerEl,
-});
-
 const wordStore = createWordStore({
   onPersistenceError: (message) => {
     state.persistenceWarning = message;
     showBanner(message, 'error');
   },
 });
-const highlightLayer = createHighlightLayer(highlightLayerEl);
 
 const state = {
   screen: 'library',
+  mode: loadSavedReaderMode(),
   pdfDocument: null,
   docId: null,
   docName: '',
   currentPage: 0,
   totalPages: 0,
+  pageLabel: '',
   zoom: DEFAULT_ZOOM,
-  currentRenderScale: 0,
-  currentPageText: '',
   isWordPanelOpen: false,
   isImporting: false,
   isLoading: false,
-  isRendering: false,
   isExporting: false,
   isBackingUp: false,
   isRestoring: false,
   persistenceWarning: '',
 };
 
-// Tăng mỗi khi mở sách mới hoặc rời trình đọc để bỏ qua kết quả async đến trễ của sách cũ
+let activeModeController = null;
+// Tăng mỗi khi mở sách mới, đổi chế độ hoặc rời trình đọc để bỏ qua kết quả async đến trễ
 let activeLoadId = 0;
 let toastTimerId = null;
 let lastViewerWidth = 0;
+let lastViewerHeight = 0;
 let orientationRedrawTimerId = null;
 let saveProgressTimerId = null;
 let lastSavedDocId = null;
@@ -163,18 +149,187 @@ function hideBanner() {
   statusBannerEl.textContent = '';
 }
 
+function isEditableTarget(target) {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  if (target.isContentEditable) {
+    return true;
+  }
+  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
+}
+
+function getAvailableViewerWidth() {
+  const styles = window.getComputedStyle(viewerContainerEl);
+  const paddingLeft = Number.parseFloat(styles.paddingLeft) || 0;
+  const paddingRight = Number.parseFloat(styles.paddingRight) || 0;
+  return Math.max(0, viewerContainerEl.clientWidth - paddingLeft - paddingRight);
+}
+
+function getAvailableViewerHeight() {
+  const styles = window.getComputedStyle(viewerContainerEl);
+  const paddingTop = Number.parseFloat(styles.paddingTop) || 0;
+  const paddingBottom = Number.parseFloat(styles.paddingBottom) || 0;
+  return Math.max(0, viewerContainerEl.clientHeight - paddingTop - paddingBottom);
+}
+
+function syncModeClasses() {
+  viewerContainerEl.classList.remove('mode-single', 'mode-spread', 'mode-continuous');
+  viewerContainerEl.classList.add(`mode-${state.mode}`);
+  toolbarPageNavEl.hidden = state.mode !== 'single';
+}
+
 function updateToolbar() {
   const hasDoc = Boolean(state.pdfDocument);
-  pageIndicatorEl.textContent = `Trang ${state.currentPage} / ${state.totalPages}`;
+  syncModeClasses();
   zoomIndicatorEl.textContent = `${Math.round(state.zoom * 100)}%`;
 
-  prevPageBtn.disabled = !hasDoc || state.currentPage <= 1;
-  nextPageBtn.disabled = !hasDoc || state.currentPage >= state.totalPages;
+  const canPrev = activeModeController?.canStepPrev?.() ?? state.currentPage > 1;
+  const canNext = activeModeController?.canStepNext?.() ?? state.currentPage < state.totalPages;
+  prevPageBtn.disabled = !hasDoc || !canPrev;
+  nextPageBtn.disabled = !hasDoc || !canNext;
   zoomOutBtn.disabled = !hasDoc || state.zoom <= MIN_ZOOM;
   zoomInBtn.disabled = !hasDoc || state.zoom >= MAX_ZOOM;
 
-  // Khi zoom <= 1.01 chỉ cho cuộn dọc native để vuốt ngang lật trang mượt trên cảm ứng
   viewerContainerEl.classList.toggle('is-zoomed', state.zoom > 1.01);
+  if (hasDoc) {
+    modeMenu.setPageLabel(state.pageLabel || `${state.currentPage} / ${state.totalPages}`);
+  } else {
+    modeMenu.setPageLabel('');
+  }
+}
+
+const modeMenu = createModeMenu({
+  containerEl: readerScreenEl,
+  initialMode: state.mode,
+  onSelectMode: (nextMode) => {
+    void switchReaderMode(nextMode);
+  },
+});
+
+function createModeController(mode) {
+  const commonOptions = {
+    viewerContainerEl: readerStageHostEl,
+    scrollContainerEl: viewerContainerEl,
+    getAvailableWidth: getAvailableViewerWidth,
+    getAvailableHeight: getAvailableViewerHeight,
+    getEntriesByPage: (docId, page) => wordStore.getEntriesByPage(docId, page),
+    isBlockedByKeyboard: () => isEditableTarget(document.activeElement),
+    isAddWordVisible: () => !addWordBarEl.hidden,
+    isDialogOpen: () => libraryView.isDeleteDialogOpen(),
+    isWordPanelOpen: () => state.isWordPanelOpen,
+    onPageChange: ({ page, totalPages, label }) => {
+      state.currentPage = page;
+      state.totalPages = totalPages;
+      state.pageLabel = label || `${page} / ${totalPages}`;
+      updateToolbar();
+      scheduleSaveReadingProgress();
+    },
+    onScanNotice: (isScan) => {
+      if (state.mode === 'continuous') {
+        return;
+      }
+      if (isScan) {
+        showBanner(
+          'Trang này không có chữ chọn được (có thể đây là PDF dạng ảnh/scan).',
+          'info'
+        );
+      } else {
+        hideBanner();
+      }
+    },
+    onRenderError: (message) => {
+      showBanner(message, 'error');
+    },
+    onBeforeRender: () => {
+      pinchZoomController?.cancelPinch();
+      selectionController.hideButton();
+      if (!isEditableTarget(document.activeElement)) {
+        window.getSelection()?.removeAllRanges();
+      }
+      lastViewerWidth = getAvailableViewerWidth();
+      lastViewerHeight = getAvailableViewerHeight();
+    },
+    onAfterRender: () => {
+      emptyStateEl.hidden = true;
+      readerStageHostEl.hidden = false;
+      updateToolbar();
+    },
+  };
+
+  if (mode === 'single') {
+    return createSingleMode({
+      ...commonOptions,
+      viewerContainerEl: readerStageHostEl,
+    });
+  }
+
+  // Tạm thời giữ fallback về singleMode cho tới khi triển khai xong Phần 2 và Phần 3
+  return createSingleMode({
+    ...commonOptions,
+    viewerContainerEl: readerStageHostEl,
+  });
+}
+
+async function destroyActiveModeController() {
+  if (!activeModeController) {
+    return;
+  }
+  const toDestroy = activeModeController;
+  activeModeController = null;
+  await toDestroy.destroy();
+}
+
+async function openActiveMode(loadId, { page = state.currentPage, zoom = state.zoom } = {}) {
+  if (!state.pdfDocument || loadId !== activeLoadId) {
+    return false;
+  }
+  await destroyActiveModeController();
+  if (!state.pdfDocument || loadId !== activeLoadId) {
+    return false;
+  }
+
+  activeModeController = createModeController(state.mode);
+  emptyStateEl.hidden = true;
+  readerStageHostEl.hidden = false;
+  lastViewerWidth = getAvailableViewerWidth();
+  lastViewerHeight = getAvailableViewerHeight();
+  updateToolbar();
+
+  const opened = await activeModeController.open({
+    pdfDocument: state.pdfDocument,
+    docId: state.docId,
+    page,
+    zoom,
+    loadId,
+  });
+
+  if (loadId !== activeLoadId) {
+    return false;
+  }
+  updateToolbar();
+  return opened;
+}
+
+async function switchReaderMode(nextMode) {
+  if (state.mode === nextMode) {
+    return;
+  }
+  state.mode = nextMode;
+  saveReaderMode(nextMode);
+  modeMenu.setMode(nextMode);
+  syncModeClasses();
+
+  if (!state.pdfDocument) {
+    updateToolbar();
+    return;
+  }
+
+  const preservePage = state.currentPage || 1;
+  const loadId = ++activeLoadId;
+  selectionController.hideButton();
+  hideBanner();
+  await openActiveMode(loadId, { page: preservePage, zoom: state.zoom });
 }
 
 // Giải phóng tài liệu PDF cũ qua loadingTask.destroy() (PDFDocumentProxy không có hàm destroy)
@@ -197,30 +352,13 @@ async function destroyPdfDocument(doc) {
   ]);
 }
 
-function renderHighlightsForCurrentPage() {
-  if (!state.docId || !state.currentPage || !state.currentRenderScale) {
-    highlightLayer.clear();
-    return;
-  }
-  const pageEntries = wordStore.getEntriesByPage(state.docId, state.currentPage);
-  highlightLayer.render(pageEntries, state.currentRenderScale);
-}
-
 function renderWordListForCurrentDoc() {
   const docEntries = wordStore.getEntriesByDoc(state.docId);
   wordList.render(docEntries);
   toggleWordPanelBtn.textContent = `Bảng từ (${docEntries.length})`;
 }
 
-// Tính chiều rộng khả dụng bên trong khung xem PDF để vẽ lại vừa khít khi đóng/mở bảng từ
-function getAvailableViewerWidth() {
-  const styles = window.getComputedStyle(viewerContainerEl);
-  const paddingLeft = Number.parseFloat(styles.paddingLeft) || 0;
-  const paddingRight = Number.parseFloat(styles.paddingRight) || 0;
-  return Math.max(0, viewerContainerEl.clientWidth - paddingLeft - paddingRight);
-}
-
-// Đổi trạng thái mở/đóng bảng từ (lưu trong bộ nhớ) và vẽ lại trang cho vừa chiều rộng mới
+// Đổi trạng thái mở/đóng bảng từ (lưu trong bộ nhớ) và dàn lại trang cho vừa kích thước mới
 function setWordPanelOpen(nextOpen, { skipRender = false } = {}) {
   const isOpen = Boolean(nextOpen);
   if (state.isWordPanelOpen === isOpen) {
@@ -231,24 +369,15 @@ function setWordPanelOpen(nextOpen, { skipRender = false } = {}) {
   wordPanelEl.hidden = !isOpen;
   toggleWordPanelBtn.setAttribute('aria-expanded', String(isOpen));
 
-  if (!skipRender && state.pdfDocument) {
-    // Chờ trình duyệt cập nhật layout chiều rộng mới rồi mới render lại canvas, text layer và highlight
+  if (!skipRender && state.pdfDocument && activeModeController) {
     requestAnimationFrame(() => {
-      if (state.pdfDocument) {
-        renderCurrentPage();
+      if (state.pdfDocument && activeModeController && !isEditableTarget(document.activeElement)) {
+        lastViewerWidth = getAvailableViewerWidth();
+        lastViewerHeight = getAvailableViewerHeight();
+        void activeModeController.relayout({ zoom: state.zoom });
       }
     });
   }
-}
-
-function isEditableTarget(target) {
-  if (!(target instanceof HTMLElement)) {
-    return false;
-  }
-  if (target.isContentEditable) {
-    return true;
-  }
-  return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT';
 }
 
 const wordList = createWordList({
@@ -256,36 +385,30 @@ const wordList = createWordList({
   emptyEl: wordListEmptyEl,
   countEl: wordCountEl,
   onSelectEntry: (entry) => {
-    if (!state.pdfDocument || entry.docId !== state.docId) {
+    if (!state.pdfDocument || entry.docId !== state.docId || !activeModeController) {
       return;
     }
-    if (entry.page !== state.currentPage) {
-      state.currentPage = entry.page;
-      scheduleSaveReadingProgress();
-      renderCurrentPage();
-    }
+    void activeModeController.goToPage(entry.page, { fromWordList: true });
   },
   onUpdateEntry: (id, changes) => wordStore.updateEntry(id, changes),
   onDeleteEntry: async (entry) => {
     await wordStore.removeEntry(entry.id);
     renderWordListForCurrentDoc();
-    renderHighlightsForCurrentPage();
+    activeModeController?.refreshHighlights();
   },
 });
 
 const selectionController = createSelectionController({
   viewerContainerEl,
-  pageContainerEl: pdfPageEl,
-  textLayerEl,
   addBarEl: addWordBarEl,
   addPreviewEl: addWordPreviewEl,
   addButtonEl: addWordBtnEl,
-  getState: () => ({
-    docId: state.docId,
-    currentPage: state.currentPage,
-    renderScale: state.currentRenderScale,
-    pageText: state.currentPageText,
-  }),
+  getDocId: () => state.docId,
+  getPageInfo: (pageNum) => activeModeController?.getPageInfo?.(pageNum) ?? null,
+  onBarVisibilityChange: (visible) => {
+    readerScreenEl.classList.toggle('is-add-word-visible', visible);
+    modeMenu.setHiddenForAddWordBar(visible);
+  },
   onAddWord: async (payload) => {
     const result = await wordStore.addEntry({
       ...payload,
@@ -297,8 +420,7 @@ const selectionController = createSelectionController({
     }
     hideBanner();
     renderWordListForCurrentDoc();
-    renderHighlightsForCurrentPage();
-    // Không tự mở bảng từ; chỉ báo nhẹ "Đã thêm" trong ~1.5 giây
+    activeModeController?.refreshHighlights();
     showToast('Đã thêm', 1500);
   },
   onValidationError: (message) => {
@@ -308,14 +430,14 @@ const selectionController = createSelectionController({
 
 const pinchZoomController = createPinchZoomController({
   viewerContainerEl,
-  pageContainerEl: pdfPageEl,
+  getPageContainerEl: () => activeModeController?.getPinchTarget?.() ?? null,
   minZoom: MIN_ZOOM,
   maxZoom: MAX_ZOOM,
-  canPinch: () => Boolean(state.pdfDocument && !pdfPageEl.hidden),
+  canPinch: () => Boolean(state.pdfDocument && !readerStageHostEl.hidden && activeModeController),
   getZoom: () => state.zoom,
   onPinchStart: () => {
     selectionController.hideButton();
-    pageFlipController?.cancelGesture();
+    activeModeController?.cancelGesture?.();
   },
   onPinchMove: (previewZoom) => {
     zoomIndicatorEl.textContent = `${Math.round(previewZoom * 100)}%`;
@@ -327,170 +449,24 @@ const pinchZoomController = createPinchZoomController({
     }
     state.zoom = finalZoom;
     scheduleSaveReadingProgress();
-    void renderCurrentPage(activeLoadId, { zoomAnchor: anchor });
+    void activeModeController?.relayout({ zoom: finalZoom, zoomAnchor: anchor });
   },
 });
 
-const pageFlipController = createPageFlipController({
-  viewerContainerEl,
-  pageContainerEl: pdfPageEl,
-  canvasEl: pdfCanvasEl,
-  flipStageEl,
-  flipBookEl,
-  baseScale: PixelsPerInch.PDF_TO_CSS_UNITS,
-  getContext: () => ({
-    pdfDocument: state.pdfDocument,
-    docId: state.docId,
-    currentPage: state.currentPage,
-    totalPages: state.totalPages,
-    zoom: state.zoom,
-    maxWidth: getAvailableViewerWidth(),
-    isRendering: () => state.isRendering,
-    isBlocked: () =>
-      state.screen !== 'reader' ||
-      state.isLoading ||
-      state.isWordPanelOpen ||
-      libraryView.isDeleteDialogOpen() ||
-      !addWordBarEl.hidden ||
-      pinchZoomController.isPinching() ||
-      isEditableTarget(document.activeElement),
-  }),
-  onCommitPage: (targetPage) => {
-    if (!state.pdfDocument || targetPage < 1 || targetPage > state.totalPages) {
-      return;
-    }
-    state.currentPage = targetPage;
-    updateToolbar();
-    scheduleSaveReadingProgress();
-  },
-  onRenderRealPage: (targetPage) => {
-    if (!state.pdfDocument || targetPage < 1 || targetPage > state.totalPages) {
-      return Promise.resolve(false);
-    }
-    state.currentPage = targetPage;
-    return renderCurrentPage(activeLoadId, { isFromFlip: true });
-  },
-});
-
-async function renderCurrentPage(
-  expectedLoadId = activeLoadId,
-  { zoomAnchor = null, isFromFlip = false } = {}
-) {
-  const targetDocument = state.pdfDocument;
-  if (!targetDocument) {
-    return false;
-  }
-
+// Hủy các tác vụ đang chạy, xóa sạch khung trang và giải phóng tài liệu PDF cũ
+async function resetDocument() {
   pinchZoomController?.cancelPinch();
   selectionController.hideButton();
+  modeMenu.close();
   if (!isEditableTarget(document.activeElement)) {
     window.getSelection()?.removeAllRanges();
   }
-  highlightLayer.clear();
-  state.currentPageText = '';
-  lastViewerWidth = getAvailableViewerWidth();
-
-  updateToolbar();
-  state.isRendering = true;
-
-  try {
-    const result = await pageRenderer.renderPage(
-      targetDocument,
-      state.currentPage,
-      PixelsPerInch.PDF_TO_CSS_UNITS,
-      {
-        zoom: state.zoom,
-        maxWidth: getAvailableViewerWidth(),
-      }
-    );
-
-    if (
-      result.cancelled ||
-      expectedLoadId !== activeLoadId ||
-      state.pdfDocument !== targetDocument
-    ) {
-      return false;
-    }
-
-    state.currentRenderScale = result.renderScale;
-    state.currentPageText = result.pageText;
-
-    emptyStateEl.hidden = true;
-    pdfPageEl.hidden = false;
-
-    // Sau khi vẽ lại kích thước mới từ pinch-to-zoom, cuộn để giữ điểm giữa hai ngón tại chỗ
-    if (zoomAnchor) {
-      const pageRect = pdfPageEl.getBoundingClientRect();
-      const containerRect = viewerContainerEl.getBoundingClientRect();
-      const currentMidX = pageRect.left + zoomAnchor.relX * pageRect.width;
-      const currentMidY = pageRect.top + zoomAnchor.relY * pageRect.height;
-      const desiredMidX = containerRect.left + zoomAnchor.targetViewerX;
-      const desiredMidY = containerRect.top + zoomAnchor.targetViewerY;
-      viewerContainerEl.scrollLeft += currentMidX - desiredMidX;
-      viewerContainerEl.scrollTop += currentMidY - desiredMidY;
-    }
-
-    renderHighlightsForCurrentPage();
-    state.isRendering = false;
-
-    pageFlipController.syncCurrentPage({
-      page: state.currentPage,
-      totalPages: state.totalPages,
-      width: pdfPageEl.clientWidth,
-      height: pdfPageEl.clientHeight,
-      isFromFlip,
-    });
-
-    if (!result.hasSelectableText) {
-      showBanner(
-        'Trang này không có chữ chọn được (có thể đây là PDF dạng ảnh/scan).',
-        'info'
-      );
-    } else {
-      hideBanner();
-    }
-    return true;
-  } catch (error) {
-    // Bỏ qua lỗi hủy render chủ động
-    if (
-      error instanceof RenderingCancelledException ||
-      error instanceof AbortException ||
-      error?.name === 'RenderingCancelledException' ||
-      error?.name === 'AbortException'
-    ) {
-      return false;
-    }
-    if (expectedLoadId !== activeLoadId || state.pdfDocument !== targetDocument) {
-      return false;
-    }
-    pageRenderer.clear();
-    highlightLayer.clear();
-    pdfPageEl.hidden = true;
-    showBanner('Không thể hiển thị trang PDF này. File có thể bị lỗi.', 'error');
-    return false;
-  } finally {
-    if (expectedLoadId === activeLoadId) {
-      state.isRendering = false;
-    }
-  }
-}
-
-// Hủy các tác vụ đang chạy, xóa sạch canvas/text layer/highlight và giải phóng PDF cũ
-async function resetDocument() {
-  pageFlipController?.reset();
-  pinchZoomController?.cancelPinch();
-  selectionController.hideButton();
-  window.getSelection()?.removeAllRanges();
 
   try {
     await cancelActivePdfLoad();
-    await pageRenderer.cancel();
-    console.log('[PDF] Đã cancel render & load cũ');
+    await destroyActiveModeController();
   } catch (error) {
-    console.warn('[PDF] Lỗi khi cancel render/load cũ:', error);
-  } finally {
-    pageRenderer.clear();
-    highlightLayer.clear();
+    console.warn('[PDF] Lỗi khi hủy render/load cũ:', error);
   }
 
   const docToDestroy = state.pdfDocument;
@@ -499,7 +475,6 @@ async function resetDocument() {
   if (docToDestroy) {
     try {
       await destroyPdfDocument(docToDestroy);
-      console.log('[PDF] Đã destroy tài liệu cũ');
     } catch (error) {
       console.warn('[PDF] Lỗi khi destroy tài liệu cũ (vẫn tiếp tục):', error);
     }
@@ -509,15 +484,14 @@ async function resetDocument() {
   state.docName = '';
   state.currentPage = 0;
   state.totalPages = 0;
+  state.pageLabel = '';
   state.zoom = DEFAULT_ZOOM;
-  state.currentRenderScale = 0;
-  state.currentPageText = '';
-  state.isRendering = false;
   lastSavedDocId = null;
   lastSavedPage = 0;
   lastSavedZoom = 0;
   fileNameEl.textContent = 'Chưa chọn file';
-  pdfPageEl.hidden = true;
+  readerStageHostEl.hidden = true;
+  readerStageHostEl.replaceChildren();
   emptyStateEl.textContent = 'Đang chuẩn bị trang sách...';
   emptyStateEl.hidden = false;
   renderWordListForCurrentDoc();
@@ -557,6 +531,7 @@ const libraryView = createLibraryView({
 
 function showLibraryScreen() {
   state.screen = 'library';
+  modeMenu.close();
   readerScreenEl.hidden = true;
   libraryScreenEl.hidden = false;
 }
@@ -566,6 +541,7 @@ function showReaderScreen() {
   libraryView.revokeCoverUrls();
   libraryScreenEl.hidden = true;
   readerScreenEl.hidden = false;
+  syncModeClasses();
 }
 
 async function refreshLibrary() {
@@ -609,7 +585,6 @@ async function saveReadingProgressNow() {
   try {
     await updateDocProgress(docId, { lastPage: page, zoom });
   } catch (error) {
-    // Hoàn lại mốc đã lưu để lần sau tự thử ghi lại
     if (lastSavedDocId === docId) {
       lastSavedDocId = null;
     }
@@ -654,6 +629,8 @@ async function openBookFromLibrary(doc) {
   showReaderScreen();
   fileNameEl.textContent = doc.name || 'Đang mở...';
   emptyStateEl.textContent = 'Đang mở sách...';
+  emptyStateEl.hidden = false;
+  readerStageHostEl.hidden = true;
   hideBanner();
 
   try {
@@ -695,6 +672,7 @@ async function openBookFromLibrary(doc) {
     fileNameEl.textContent = docName;
     state.totalPages = pdfDocument.numPages;
     state.currentPage = Math.min(state.totalPages, Math.max(1, savedPage));
+    state.pageLabel = `${state.currentPage} / ${state.totalPages}`;
     state.zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, savedZoom));
 
     lastSavedDocId = state.docId;
@@ -715,7 +693,7 @@ async function openBookFromLibrary(doc) {
     }
 
     renderWordListForCurrentDoc();
-    await renderCurrentPage(loadId);
+    await openActiveMode(loadId, { page: state.currentPage, zoom: state.zoom });
   } catch (error) {
     if (isStaleLoad()) {
       return;
@@ -741,6 +719,7 @@ async function returnToLibrary() {
   try {
     await saveReadingProgressNow();
     activeLoadId += 1;
+    modeMenu.close();
     setWordPanelOpen(false, { skipRender: true });
     await resetDocument();
     showLibraryScreen();
@@ -752,7 +731,6 @@ async function returnToLibrary() {
 
 libraryFileInput.addEventListener('change', async (event) => {
   const files = Array.from(event.target.files || []);
-  // Reset input.value ngay sau khi lấy file để chọn lại cùng file vẫn kích hoạt change
   libraryFileInput.value = '';
   if (files.length === 0 || state.isImporting) {
     return;
@@ -791,43 +769,35 @@ backToLibraryBtn.addEventListener('click', () => {
 });
 
 prevPageBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || state.currentPage <= 1) {
+  if (!state.pdfDocument || !activeModeController) {
     return;
   }
-  if (!pageFlipController.flipBy(-1)) {
-    state.currentPage -= 1;
-    scheduleSaveReadingProgress();
-    void renderCurrentPage();
-  }
+  void activeModeController.stepPage?.(-1);
 });
 
 nextPageBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || state.currentPage >= state.totalPages) {
+  if (!state.pdfDocument || !activeModeController) {
     return;
   }
-  if (!pageFlipController.flipBy(1)) {
-    state.currentPage += 1;
-    scheduleSaveReadingProgress();
-    void renderCurrentPage();
-  }
+  void activeModeController.stepPage?.(1);
 });
 
 zoomOutBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || state.zoom <= MIN_ZOOM) {
+  if (!state.pdfDocument || state.zoom <= MIN_ZOOM || !activeModeController) {
     return;
   }
   state.zoom = Math.max(MIN_ZOOM, Math.round((state.zoom - ZOOM_STEP) * 100) / 100);
   scheduleSaveReadingProgress();
-  renderCurrentPage();
+  void activeModeController.relayout({ zoom: state.zoom });
 });
 
 zoomInBtn.addEventListener('click', () => {
-  if (!state.pdfDocument || state.zoom >= MAX_ZOOM) {
+  if (!state.pdfDocument || state.zoom >= MAX_ZOOM || !activeModeController) {
     return;
   }
   state.zoom = Math.min(MAX_ZOOM, Math.round((state.zoom + ZOOM_STEP) * 100) / 100);
   scheduleSaveReadingProgress();
-  renderCurrentPage();
+  void activeModeController.relayout({ zoom: state.zoom });
 });
 
 toggleWordPanelBtn.addEventListener('click', () => {
@@ -948,7 +918,7 @@ restoreJsonInput.addEventListener('change', async (event) => {
     if (state.docId) {
       await wordStore.loadDoc(state.docId);
       renderWordListForCurrentDoc();
-      renderHighlightsForCurrentPage();
+      activeModeController?.refreshHighlights();
     }
 
     hideBanner();
@@ -966,12 +936,19 @@ restoreJsonInput.addEventListener('change', async (event) => {
   }
 });
 
-// Phím tắt Escape để đóng hộp thoại xóa; phím W để đóng/mở bảng từ khi đang đọc sách
+// Phím tắt Escape để đóng hộp thoại/menu; phím W để đóng/mở bảng từ khi đang đọc sách
 window.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && libraryView.isDeleteDialogOpen()) {
-    event.preventDefault();
-    libraryView.closeDeleteDialog();
-    return;
+  if (event.key === 'Escape') {
+    if (libraryView.isDeleteDialogOpen()) {
+      event.preventDefault();
+      libraryView.closeDeleteDialog();
+      return;
+    }
+    if (modeMenu.isOpen()) {
+      event.preventDefault();
+      modeMenu.close();
+      return;
+    }
   }
   if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
     return;
@@ -996,9 +973,9 @@ window.addEventListener('pagehide', () => {
 });
 void registerAppPauseListener(() => saveReadingProgressNow());
 
-// Vẽ lại trang PDF khi xoay ngang/dọc hoặc thay đổi chiều rộng khung xem (bỏ qua khi đang mở bàn phím gõ ô nhập)
+// Dàn lại trang khi xoay ngang/dọc hoặc thay đổi kích thước khung xem (bỏ qua khi bàn phím ảo đang mở)
 function scheduleOrientationRedraw({ force = false } = {}) {
-  if (!state.pdfDocument) {
+  if (!state.pdfDocument || !activeModeController) {
     return;
   }
 
@@ -1013,7 +990,7 @@ function scheduleOrientationRedraw({ force = false } = {}) {
 
   orientationRedrawTimerId = setTimeout(() => {
     orientationRedrawTimerId = null;
-    if (!state.pdfDocument || isEditableTarget(document.activeElement)) {
+    if (!state.pdfDocument || !activeModeController || isEditableTarget(document.activeElement)) {
       if (isEditableTarget(document.activeElement)) {
         pendingRedrawAfterBlur = true;
       }
@@ -1021,13 +998,21 @@ function scheduleOrientationRedraw({ force = false } = {}) {
     }
 
     const nextWidth = getAvailableViewerWidth();
-    if (!force && Math.abs(nextWidth - lastViewerWidth) <= 1) {
+    const nextHeight = getAvailableViewerHeight();
+    if (
+      !force &&
+      Math.abs(nextWidth - lastViewerWidth) <= 1 &&
+      Math.abs(nextHeight - lastViewerHeight) <= 1
+    ) {
       return;
     }
 
+    lastViewerWidth = nextWidth;
+    lastViewerHeight = nextHeight;
+
     requestAnimationFrame(() => {
-      if (state.pdfDocument && !isEditableTarget(document.activeElement)) {
-        renderCurrentPage();
+      if (state.pdfDocument && activeModeController && !isEditableTarget(document.activeElement)) {
+        void activeModeController.relayout({ zoom: state.zoom, force });
       }
     });
   }, 150);
@@ -1080,7 +1065,6 @@ document.addEventListener('focusout', () => {
   if (focusOutTimerId !== null) {
     clearTimeout(focusOutTimerId);
   }
-  // Đợi một nhịp ngắn để chuyển focus giữa hai ô nhập không làm giật layout
   focusOutTimerId = setTimeout(() => {
     focusOutTimerId = null;
     const activeEl = document.activeElement;
@@ -1122,6 +1106,8 @@ void requestPersistentStorage();
 void registerAndroidBackButton({
   isDialogOpen: () => libraryView.isDeleteDialogOpen(),
   closeDialog: () => libraryView.closeDeleteDialog(),
+  isModeMenuOpen: () => modeMenu.isOpen(),
+  closeModeMenu: () => modeMenu.close(),
   isWordPanelOpen: () => state.isWordPanelOpen,
   closeWordPanel: () => setWordPanelOpen(false),
   isReaderOpen: () => state.screen === 'reader',

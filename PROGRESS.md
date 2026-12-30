@@ -43,3 +43,8 @@ Tuần hiện tại: 8
       để lật, nhấn giữ để chọn chữ
 - [x] Chỉ dựng sẵn và decode ảnh trang trước, hiện tại, sau (flippingTime 650, maxShadowOpacity 0.3)
 Đạt khi: lật mượt, chọn chữ được sau khi lật. Không đạt thì dùng lật phẳng bằng CSS.
+
+## Chế độ đọc & menu cuối trang
+- [x] Phần 1: `pageView`, `modeMenu` (nút tròn góc phải dưới, bảng nổi nền tối mờ, số trang giữa cuối, toast đẩy lên trên, ẩn nút khi hiện `.add-word-bar`), `singleMode` (chỉ đổi trang bằng nút trước/sau, tắt vuốt/chạm mép), cập nhật `selection.js`, `pdfPageRenderer.js` (`destroy`/`releaseBitmap`/`maxHeight`), `pinchZoom.js`, `platform.js` (Back đóng menu trước).
+- [ ] Phần 2: chế độ đọc liền mạch (`continuousMode`)
+- [ ] Phần 3: chế độ đọc 2 trang (`spreadMode`)

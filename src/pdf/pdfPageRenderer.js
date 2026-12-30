@@ -25,13 +25,24 @@ function buildPageText(textContent) {
   return result.normalize('NFC');
 }
 
-// Tính kích thước hiển thị và tỷ lệ render vừa chiều rộng vùng xem
-export function computePageViewport(page, baseScale, { zoom = 1, maxWidth = 0 } = {}) {
+// Tính kích thước hiển thị và tỷ lệ render vừa chiều rộng (và tùy chọn vừa chiều cao) vùng xem
+export function computePageViewport(
+  page,
+  baseScale,
+  { zoom = 1, maxWidth = 0, maxHeight = 0 } = {}
+) {
   const unscaledViewport = page.getViewport({ scale: 1 });
   let effectiveBaseScale = baseScale;
   if (maxWidth > 0 && unscaledViewport.width > 0) {
-    const fitWidthScale = Math.max(0.2, maxWidth / unscaledViewport.width);
-    effectiveBaseScale = Math.min(baseScale, fitWidthScale);
+    const fitWidthScale = maxWidth / unscaledViewport.width;
+    effectiveBaseScale = Math.min(effectiveBaseScale, fitWidthScale);
+  }
+  if (maxHeight > 0 && unscaledViewport.height > 0) {
+    const fitHeightScale = maxHeight / unscaledViewport.height;
+    effectiveBaseScale = Math.min(effectiveBaseScale, fitHeightScale);
+  }
+  if (maxWidth > 0 || maxHeight > 0) {
+    effectiveBaseScale = Math.max(0.2, effectiveBaseScale);
   }
   const renderScale = effectiveBaseScale * zoom;
   const viewport = page.getViewport({ scale: renderScale });
@@ -55,13 +66,17 @@ export function createPdfPageRenderer({
   let activeTextLayer = null;
   let currentRenderId = 0;
 
+  let isDestroyed = false;
+
   // Hỗ trợ giới hạn vùng chọn chữ gọn bên trong .textLayer khi kéo chuột
-  textLayerContainer.addEventListener('mousedown', () => {
+  function handleMouseDown() {
     textLayerContainer.classList.add('selecting');
-  });
-  window.addEventListener('mouseup', () => {
+  }
+  function handleMouseUp() {
     textLayerContainer.classList.remove('selecting');
-  });
+  }
+  textLayerContainer.addEventListener('mousedown', handleMouseDown);
+  window.addEventListener('mouseup', handleMouseUp);
 
   // Chờ promise trong giới hạn thời gian ngắn để tránh treo luồng dọn dẹp
   function settleWithin(promise, timeoutMs = 1000) {
@@ -99,41 +114,54 @@ export function createPdfPageRenderer({
     await cancelActiveTasks();
   }
 
-  // Xóa sạch bitmap trên canvas, lớp highlight và text layer cũ để tránh sót trang trước
-  function clear() {
+  // Giải phóng bitmap canvas và lớp chữ/highlight nhưng giữ nguyên kích thước khung trang (dùng cho chế độ liền mạch)
+  function releaseBitmap() {
     context.clearRect(0, 0, canvas.width, canvas.height);
     canvas.width = 0;
     canvas.height = 0;
     canvas.style.width = '';
     canvas.style.height = '';
-    pageContainer.style.width = '';
-    pageContainer.style.height = '';
-    pageContainer.style.removeProperty('--total-scale-factor');
-    delete pageContainer.dataset.pageNumber;
-    delete textLayerContainer.dataset.pageNumber;
     highlightLayerContainer?.replaceChildren();
     textLayerContainer.classList.remove('selecting');
     textLayerContainer.replaceChildren();
   }
 
-  async function renderPage(pdfDocument, pageNumber, baseScale, { zoom = 1, maxWidth = 0 } = {}) {
+  // Xóa sạch bitmap trên canvas, lớp highlight và text layer cũ để tránh sót trang trước
+  function clear() {
+    releaseBitmap();
+    pageContainer.style.width = '';
+    pageContainer.style.height = '';
+    pageContainer.style.removeProperty('--total-scale-factor');
+    delete pageContainer.dataset.pageNumber;
+    delete textLayerContainer.dataset.pageNumber;
+  }
+
+  async function renderPage(
+    pdfDocument,
+    pageNumber,
+    baseScale,
+    { zoom = 1, maxWidth = 0, maxHeight = 0 } = {}
+  ) {
+    if (isDestroyed) {
+      return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
+    }
     const renderId = ++currentRenderId;
     await cancelActiveTasks();
 
-    if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
+    if (isDestroyed || renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
       return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
     }
 
     const page = await pdfDocument.getPage(pageNumber);
-    if (renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
+    if (isDestroyed || renderId !== currentRenderId || pdfDocument.loadingTask?.destroyed) {
       return { cancelled: true, hasSelectableText: true, pageText: '', renderScale: 0 };
     }
 
-    // Nếu vùng xem hẹp hơn kích thước 100%, tự co scale cơ sở cho vừa chiều rộng mới
+    // Nếu vùng xem hẹp hơn kích thước 100%, tự co scale cơ sở cho vừa khung xem
     const { viewport, renderScale, cssWidth, cssHeight } = computePageViewport(
       page,
       baseScale,
-      { zoom, maxWidth }
+      { zoom, maxWidth, maxHeight }
     );
     const outputScale = window.devicePixelRatio || 1;
 
@@ -218,9 +246,23 @@ export function createPdfPageRenderer({
     }
   }
 
+  async function destroy() {
+    if (isDestroyed) {
+      return;
+    }
+    isDestroyed = true;
+    currentRenderId += 1;
+    textLayerContainer.removeEventListener('mousedown', handleMouseDown);
+    window.removeEventListener('mouseup', handleMouseUp);
+    await cancelActiveTasks();
+    clear();
+  }
+
   return {
     renderPage,
     cancel,
+    releaseBitmap,
     clear,
+    destroy,
   };
 }

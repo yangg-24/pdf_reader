@@ -130,6 +130,7 @@ export function registerAppPauseListener(onPause) {
 /**
  * Lắng nghe nút Back phần cứng/cử chỉ trên Android:
  * - Nếu hộp thoại đang mở: đóng hộp thoại.
+ * - Nếu menu chọn chế độ đang mở: đóng menu.
  * - Nếu bảng từ đang mở: đóng bảng từ.
  * - Nếu đang đọc sách: về màn hình Thư viện.
  * - Nếu đang ở Thư viện: thoát ứng dụng qua exitApp().
@@ -137,6 +138,8 @@ export function registerAppPauseListener(onPause) {
 export function registerAndroidBackButton({
   isDialogOpen,
   closeDialog,
+  isModeMenuOpen,
+  closeModeMenu,
   isWordPanelOpen,
   closeWordPanel,
   isReaderOpen,
@@ -149,6 +152,11 @@ export function registerAndroidBackButton({
   return App.addListener('backButton', () => {
     if (isDialogOpen?.()) {
       closeDialog?.();
+      return;
+    }
+
+    if (isModeMenuOpen?.()) {
+      closeModeMenu?.();
       return;
     }
 

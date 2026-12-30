@@ -50,9 +50,8 @@
           <span id="file-name" class="file-name">Chưa chọn file</span>
         </div>
 
-        <div class="toolbar-group">
+        <div id="toolbar-page-nav" class="toolbar-group toolbar-page-nav">
           <button id="prev-page-btn" type="button" disabled>Trang trước</button>
-          <span id="page-indicator" class="indicator">Trang 0 / 0</span>
           <button id="next-page-btn" type="button" disabled>Trang sau</button>
         </div>
 
@@ -82,15 +81,7 @@
           <p id="empty-state" class="empty-state">
             Đang chuẩn bị trang sách...
           </p>
-
-          <div id="pdf-page" class="pdf-page" hidden>
-            <canvas id="pdf-canvas"></canvas>
-            <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
-            <div id="text-layer" class="textLayer"></div>
-            <div id="flip-stage" class="flip-stage" aria-hidden="true">
-              <div id="flip-book" class="flip-book"></div>
-            </div>
-          </div>
+          <div id="reader-stage-host" class="reader-stage-host" hidden></div>
         </main>
 
         <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
