@@ -76,6 +76,7 @@ const deleteWithWordsBtn = document.getElementById('delete-book-with-words-btn')
 const deleteCancelBtn = document.getElementById('delete-book-cancel-btn');
 
 const backToLibraryBtn = document.getElementById('back-to-library-btn');
+const readerToolbarEl = readerScreenEl.querySelector('.toolbar');
 const fileNameEl = document.getElementById('file-name');
 const zoomOutBtn = document.getElementById('zoom-out-btn');
 const zoomInBtn = document.getElementById('zoom-in-btn');
@@ -144,6 +145,52 @@ let isReturningToLibrary = false;
 let pendingRedrawAfterBlur = false;
 let pendingOrientationReset = false;
 let focusOutTimerId = null;
+let isReaderChromeVisible = true;
+let chromeGesture = null;
+const chromePointerIds = new Set();
+
+function syncReaderToolbarHeight() {
+  if (!isAndroid || !readerToolbarEl) {
+    return;
+  }
+  const height = Math.round(readerToolbarEl.getBoundingClientRect().height);
+  if (height > 0) {
+    readerScreenEl.style.setProperty('--reader-toolbar-height', `${height}px`);
+  }
+}
+
+// Ẩn/hiện thanh công cụ trên cùng và thanh đáy (số trang + nút chế độ đọc) trên Android
+function setReaderChromeVisible(visible) {
+  if (!isAndroid) {
+    return;
+  }
+  const nextVisible = Boolean(visible);
+  isReaderChromeVisible = nextVisible;
+  readerScreenEl.classList.toggle('is-chrome-hidden', !nextVisible);
+  document.body.classList.toggle('reader-chrome-hidden', !nextVisible && state.screen === 'reader');
+  if (!nextVisible) {
+    modeMenu.close();
+  } else {
+    syncReaderToolbarHeight();
+  }
+}
+
+function isChromeToggleBlocked() {
+  if (
+    !isAndroid ||
+    state.screen !== 'reader' ||
+    !state.pdfDocument ||
+    state.isWordPanelOpen ||
+    !addWordBarEl.hidden ||
+    libraryView.isDeleteDialogOpen() ||
+    Boolean(goalsView?.isGoalDialogOpen()) ||
+    isEditableTarget(document.activeElement)
+  ) {
+    return true;
+  }
+  const selection = window.getSelection();
+  return Boolean(selection && !selection.isCollapsed && selection.toString().trim().length > 0);
+}
 
 function showToast(message, durationMs = 1500) {
   if (toastTimerId !== null) {
@@ -375,6 +422,10 @@ async function switchReaderMode(nextMode) {
   selectionController.hideButton();
   hideBanner();
   await openActiveMode(loadId, { page: preservePage, zoom: state.zoom });
+  // Chọn xong chế độ đọc trên Android thì ẩn lại thanh công cụ & nút chế độ để tập trung đọc
+  if (isAndroid && !state.isWordPanelOpen) {
+    setReaderChromeVisible(false);
+  }
 }
 
 // Giải phóng tài liệu PDF cũ qua loadingTask.destroy() (PDFDocumentProxy không có hàm destroy)
@@ -413,6 +464,13 @@ function setWordPanelOpen(nextOpen, { skipRender = false } = {}) {
   state.isWordPanelOpen = isOpen;
   wordPanelEl.hidden = !isOpen;
   toggleWordPanelBtn.setAttribute('aria-expanded', String(isOpen));
+  if (isAndroid && state.screen === 'reader') {
+    if (isOpen) {
+      setReaderChromeVisible(true);
+    } else if (!skipRender) {
+      setReaderChromeVisible(false);
+    }
+  }
 
   if (!skipRender && state.pdfDocument && activeModeController) {
     requestAnimationFrame(() => {
@@ -577,6 +635,7 @@ const libraryView = createLibraryView({
 function showLibraryScreen() {
   state.screen = 'library';
   modeMenu.close();
+  document.body.classList.remove('reader-chrome-hidden');
   readerScreenEl.hidden = true;
   if (goalsScreenEl) {
     goalsScreenEl.hidden = true;
@@ -590,6 +649,7 @@ function showGoalsScreen() {
   }
   state.screen = 'goals';
   modeMenu.close();
+  document.body.classList.remove('reader-chrome-hidden');
   libraryView.revokeCoverUrls();
   readerScreenEl.hidden = true;
   libraryScreenEl.hidden = true;
@@ -605,6 +665,10 @@ function showReaderScreen() {
   }
   readerScreenEl.hidden = false;
   syncModeClasses();
+  // Trên Android: mặc định ẩn thanh công cụ và nút chế độ đọc khi mở sách để tối ưu không gian đọc
+  if (isAndroid) {
+    setReaderChromeVisible(false);
+  }
   readingTracker?.markReaderEntered();
 }
 
@@ -782,6 +846,7 @@ async function openBookFromLibrary(doc) {
     }
     await resetDocument();
     if (!isStaleLoad()) {
+      setReaderChromeVisible(true);
       showBanner(error?.message || 'Không thể mở file PDF.', 'error');
       emptyStateEl.textContent = 'Không thể mở sách này.';
     }
@@ -1136,6 +1201,10 @@ function scheduleOrientationRedraw({ force = false } = {}) {
       scheduleSaveReadingProgress();
     }
 
+    if (isAndroid && isReaderChromeVisible) {
+      syncReaderToolbarHeight();
+    }
+
     requestAnimationFrame(() => {
       if (state.pdfDocument && activeModeController && !isEditableTarget(document.activeElement)) {
         void activeModeController.relayout({
@@ -1293,6 +1362,96 @@ if (isAndroid && openGoalsBtn && goalsScreenEl) {
     // Chạm thông báo thì mở app (giữ nguyên màn hiện tại nếu đang đọc sách)
     if (state.screen === 'goals' && goalsView) {
       void goalsView.refresh();
+    }
+  });
+
+  // Chạm vùng giữa màn hình (30–70% ngang) hoặc gạt xuống từ 1/3 trên để hiện thanh công cụ
+  viewerContainerEl.addEventListener('pointerdown', (event) => {
+    chromePointerIds.add(event.pointerId);
+    if (chromePointerIds.size > 1 || (event.button !== undefined && event.button !== 0)) {
+      chromeGesture = null;
+      return;
+    }
+    const rect = viewerContainerEl.getBoundingClientRect();
+    const relY = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 1;
+    chromeGesture = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: Date.now(),
+      blocked: isChromeToggleBlocked(),
+      wasMenuOpen: modeMenu.isOpen(),
+      inTopZone: relY <= 0.34,
+      movedTooFarForTap: false,
+      triggeredSwipe: false,
+    };
+  });
+
+  window.addEventListener('pointermove', (event) => {
+    if (!chromeGesture || chromeGesture.pointerId !== event.pointerId) {
+      return;
+    }
+    if (chromePointerIds.size > 1 || chromeGesture.blocked || chromeGesture.wasMenuOpen) {
+      chromeGesture = null;
+      return;
+    }
+    const dx = event.clientX - chromeGesture.startX;
+    const dy = event.clientY - chromeGesture.startY;
+    if (Math.hypot(dx, dy) > 12) {
+      chromeGesture.movedTooFarForTap = true;
+    }
+    if (
+      !chromeGesture.triggeredSwipe &&
+      chromeGesture.inTopZone &&
+      Math.abs(dy) >= 36 &&
+      Math.abs(dy) > Math.abs(dx) * 1.4
+    ) {
+      if (dy > 0 && !isReaderChromeVisible) {
+        chromeGesture.triggeredSwipe = true;
+        setReaderChromeVisible(true);
+      } else if (dy < 0 && isReaderChromeVisible) {
+        chromeGesture.triggeredSwipe = true;
+        setReaderChromeVisible(false);
+      }
+    }
+  });
+
+  window.addEventListener('pointerup', (event) => {
+    chromePointerIds.delete(event.pointerId);
+    if (!chromeGesture || chromeGesture.pointerId !== event.pointerId) {
+      return;
+    }
+    const current = chromeGesture;
+    chromeGesture = null;
+    if (
+      current.blocked ||
+      current.wasMenuOpen ||
+      current.triggeredSwipe ||
+      current.movedTooFarForTap ||
+      chromePointerIds.size > 0
+    ) {
+      return;
+    }
+    const elapsed = Date.now() - current.startTime;
+    const dx = event.clientX - current.startX;
+    const dy = event.clientY - current.startY;
+    if (elapsed > 280 || Math.hypot(dx, dy) > 12) {
+      return;
+    }
+    const rect = viewerContainerEl.getBoundingClientRect();
+    if (rect.width <= 0) {
+      return;
+    }
+    const relX = (event.clientX - rect.left) / rect.width;
+    if (relX >= 0.3 && relX <= 0.7) {
+      setReaderChromeVisible(!isReaderChromeVisible);
+    }
+  });
+
+  window.addEventListener('pointercancel', (event) => {
+    chromePointerIds.delete(event.pointerId);
+    if (chromeGesture?.pointerId === event.pointerId) {
+      chromeGesture = null;
     }
   });
 }

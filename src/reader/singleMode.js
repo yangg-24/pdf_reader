@@ -107,9 +107,21 @@ export function createSingleMode({
     if (rect.width <= 0) {
       return;
     }
-    // Chạm nửa phải -> trang sau, nửa trái -> trang trước
-    const targetPage =
-      event.clientX >= rect.left + rect.width / 2 ? currentPage + 1 : currentPage - 1;
+    // Trên Android (fitContainer=true): chia 3 vùng (0–30% trái, 30–70% giữa để ẩn/hiện thanh công cụ, 70–100% phải).
+    // Trên web: giữ nguyên 50% / 50%.
+    const relX = (event.clientX - rect.left) / rect.width;
+    let targetPage = 0;
+    if (fitContainer) {
+      if (relX <= 0.3) {
+        targetPage = currentPage - 1;
+      } else if (relX >= 0.7) {
+        targetPage = currentPage + 1;
+      } else {
+        return;
+      }
+    } else {
+      targetPage = relX >= 0.5 ? currentPage + 1 : currentPage - 1;
+    }
     if (targetPage < 1 || targetPage > totalPages) {
       return;
     }

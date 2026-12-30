@@ -1316,7 +1316,75 @@ body.keyboard-open .workspace {
 
 .platform-android .viewer-container.mode-single,
 .platform-android .viewer-container.mode-spread {
-  padding: 6px 8px calc(44px + env(safe-area-inset-bottom, 0px));
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 8px
+    calc(6px + env(safe-area-inset-bottom, 0px));
+}
+
+.platform-android .viewer-container.mode-continuous {
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px
+    calc(16px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Chế độ đọc toàn màn hình trên Android: thanh trên và thanh đáy nổi lên trên nội dung,
+   ẩn/hiện bằng transform mượt mà không làm nhảy bố cục hay render lại PDF */
+.platform-android .reader-screen .toolbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 42;
+  background-color: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 220ms ease, opacity 180ms ease;
+}
+
+.platform-android .reader-screen.is-chrome-hidden .toolbar {
+  transform: translateY(-110%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.platform-android .reader-screen .status-banner {
+  position: fixed;
+  top: calc(var(--reader-toolbar-height, 68px));
+  left: 0;
+  right: 0;
+  z-index: 41;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+.platform-android .reader-screen.is-chrome-hidden .status-banner {
+  top: env(safe-area-inset-top, 0px);
+}
+
+.platform-android .reader-bottom-bar {
+  transform: translateY(0);
+  opacity: 1;
+  transition: transform 220ms ease, opacity 180ms ease;
+}
+
+.platform-android .reader-screen.is-chrome-hidden .reader-bottom-bar {
+  transform: translateY(130%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.platform-android .reader-screen.is-chrome-hidden .mode-menu-anchor {
+  pointer-events: none;
+}
+
+.platform-android .reader-chrome-hidden .toast-message {
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 901px) {
+  .platform-android .reader-screen:not(.is-chrome-hidden) .word-panel {
+    padding-top: var(--reader-toolbar-height, 68px);
+  }
 }
 
 .platform-android .viewer-container.mode-single .reader-stage-host,
