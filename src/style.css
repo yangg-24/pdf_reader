@@ -111,6 +111,18 @@
   --mode-trigger-text: #111827;
   --toast-bg: #065f46;
   --toast-text: #ffffff;
+
+  /* Nền động anime ở màn Thư viện */
+  --wp-bg-gradient: linear-gradient(155deg, #f8fafc 0%, #eaf0f8 100%);
+  --wp-scrim-gradient: linear-gradient(180deg, rgba(243, 244, 246, 0.68) 0%, rgba(243, 244, 246, 0.84) 100%);
+  --wp-header-bg: rgba(255, 255, 255, 0.82);
+  --wp-card-bg: rgba(255, 255, 255, 0.8);
+  --wp-card-muted-bg: rgba(249, 250, 251, 0.86);
+  --wp-clock-color: #2e4870;
+  --wp-clock-sub-color: rgba(46, 72, 112, 0.78);
+  --wp-scroll-pill-bg: rgba(255, 255, 255, 0.78);
+  --wp-scroll-pill-border: rgba(46, 72, 112, 0.22);
+  --wp-scroll-pill-text: #1e293b;
 }
 
 [data-theme="dark"] {
@@ -224,6 +236,18 @@
   --mode-trigger-text: #f0f6fc;
   --toast-bg: #238636;
   --toast-text: #ffffff;
+
+  /* Nền động anime ở màn Thư viện */
+  --wp-bg-gradient: linear-gradient(155deg, #0b1019 0%, #141d2e 100%);
+  --wp-scrim-gradient: linear-gradient(180deg, rgba(13, 17, 23, 0.66) 0%, rgba(13, 17, 23, 0.82) 100%);
+  --wp-header-bg: rgba(22, 27, 34, 0.82);
+  --wp-card-bg: rgba(22, 27, 34, 0.8);
+  --wp-card-muted-bg: rgba(28, 34, 43, 0.86);
+  --wp-clock-color: #dce9ff;
+  --wp-clock-sub-color: rgba(203, 219, 246, 0.78);
+  --wp-scroll-pill-bg: rgba(22, 27, 34, 0.74);
+  --wp-scroll-pill-border: rgba(147, 197, 253, 0.28);
+  --wp-scroll-pill-text: #f0f6fc;
 }
 
 *,
@@ -1307,6 +1331,340 @@ body.keyboard-open .workspace {
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.library-sections-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* Nút chỉnh chế độ hình nền nổi ở góc trên phải (chỉ giữ Nền động / Nền tĩnh) */
+.wallpaper-mode-btn {
+  position: fixed;
+  top: calc(16px + env(safe-area-inset-top, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 26;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--wp-scroll-pill-border);
+  background-color: var(--wp-scroll-pill-bg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  color: var(--wp-scroll-pill-text);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  opacity: 0;
+  transform: translateY(-14px) scale(0.96);
+  pointer-events: none;
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+[data-theme="dark"] .wallpaper-mode-btn {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.library-screen.is-wallpaper-enabled.is-wallpaper-hero .wallpaper-mode-btn {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+.wallpaper-mode-btn:hover {
+  border-color: var(--border-accent);
+}
+
+.wallpaper-mode-btn:active {
+  transform: scale(0.96);
+}
+
+.wallpaper-mode-btn:focus-visible {
+  outline: 2px solid var(--border-accent);
+  outline-offset: 2px;
+}
+
+.library-screen.is-wallpaper-enabled.is-wallpaper-hero .wallpaper-mode-btn[data-wallpaper-mode="static"] {
+  opacity: 0.92;
+}
+
+.wallpaper-mode-icon {
+  flex-shrink: 0;
+}
+
+@media (pointer: coarse) {
+  .wallpaper-mode-btn {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 18px;
+  }
+}
+
+/* --- Nền động anime toàn màn hình + hiệu ứng mờ dần khi vuốt xuống thư viện --- */
+.library-screen.is-wallpaper-enabled {
+  position: relative;
+  background: transparent;
+}
+
+.library-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--wp-bg-gradient);
+}
+
+.library-wallpaper-layer[hidden] {
+  display: none;
+}
+
+.library-wallpaper-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: blur(var(--wp-blur-px, 0px));
+  transform: scale(calc(1 + var(--wp-progress, 0) * 0.035));
+  transform-origin: center bottom;
+  will-change: filter, transform;
+}
+
+.library-wallpaper-canvas[hidden],
+.library-wallpaper-fallback[hidden],
+.library-hero[hidden] {
+  display: none;
+}
+
+.library-wallpaper-fallback {
+  position: absolute;
+  bottom: -0.5%;
+  right: -3%;
+  height: 86%;
+  max-width: 82%;
+  object-fit: contain;
+  object-position: bottom right;
+  filter: blur(var(--wp-blur-px, 0px)) drop-shadow(-8px -6px 0 rgba(46, 72, 112, 0.2));
+  transform: scale(calc(1 + var(--wp-progress, 0) * 0.035));
+  transform-origin: bottom right;
+  will-change: filter, transform;
+}
+
+[data-theme="dark"] .library-wallpaper-fallback {
+  filter: blur(var(--wp-blur-px, 0px)) brightness(0.86)
+    drop-shadow(0 0 16px rgba(125, 176, 250, 0.42));
+}
+
+@media (max-aspect-ratio: 11/10) {
+  .library-wallpaper-fallback {
+    left: 50%;
+    right: auto;
+    height: auto;
+    width: 114%;
+    max-width: none;
+    max-height: 68%;
+    object-position: bottom center;
+    transform: translateX(-50%) scale(calc(1 + var(--wp-progress, 0) * 0.035));
+    transform-origin: bottom center;
+  }
+}
+
+.library-wallpaper-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--wp-scrim-gradient);
+  opacity: var(--wp-progress, 0);
+}
+
+.library-screen.is-wallpaper-enabled .library-header {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  background-color: var(--wp-header-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom-color: var(--border-subtle);
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 240ms ease, border-color 240ms ease;
+}
+
+/* Chưa vuốt xuống hết màn mở đầu: ẩn hoàn toàn "Thư viện sách" và "Thêm sách" */
+.library-screen.is-wallpaper-enabled.is-wallpaper-hero .library-header {
+  opacity: 0;
+  transform: translateY(-105%);
+  pointer-events: none;
+  border-bottom-color: transparent;
+}
+
+.library-screen.is-wallpaper-enabled #library-status-banner {
+  position: fixed;
+  top: calc(74px + env(safe-area-inset-top, 0px));
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  z-index: 25;
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+}
+
+.library-screen.is-wallpaper-enabled .library-content {
+  position: relative;
+  z-index: 1;
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+
+.library-screen.is-wallpaper-enabled .library-sections-wrap {
+  min-height: calc(100vh - 64px);
+  min-height: calc(100dvh - 64px);
+  padding: 24px calc(16px + env(safe-area-inset-right, 0px))
+    calc(48px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+}
+
+/* Các thẻ nền bán trong suốt để vẫn thấy nền mờ phía sau mà chữ & bìa sách luôn sắc nét */
+.library-screen.is-wallpaper-enabled .continue-card,
+.library-screen.is-wallpaper-enabled .book-card,
+.library-screen.is-wallpaper-enabled .goals-panel,
+.library-screen.is-wallpaper-enabled .heatmap-card,
+.library-screen.is-wallpaper-enabled .distribution-card {
+  background-color: var(--wp-card-bg);
+}
+
+.library-screen.is-wallpaper-enabled .continue-card:hover,
+.library-screen.is-wallpaper-enabled .book-card-main:hover {
+  background-color: var(--wp-card-muted-bg);
+}
+
+/* Khung hero mở đầu: chỉ hiển thị nền động, đồng hồ tối giản & nút cuộn xuống */
+.library-hero {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  min-height: var(--visual-viewport-height, 100dvh);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  padding: calc(96px + env(safe-area-inset-top, 0px))
+    calc(28px + env(safe-area-inset-right, 0px))
+    calc(28px + env(safe-area-inset-bottom, 0px))
+    calc(28px + env(safe-area-inset-left, 0px));
+  opacity: var(--wp-hero-opacity, 1);
+  pointer-events: none;
+}
+
+.library-hero-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.library-hero-clock-time {
+  margin: 0;
+  font-size: clamp(56px, 11vw, 108px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--wp-clock-color);
+  text-shadow: 0 4px 20px rgba(46, 72, 112, 0.14);
+}
+
+.library-hero-clock-date {
+  margin: 0;
+  font-size: clamp(15px, 2.2vw, 20px);
+  font-weight: 600;
+  color: var(--wp-clock-sub-color);
+}
+
+@media (min-aspect-ratio: 11/10) {
+  .library-hero {
+    align-items: flex-start;
+  }
+
+  .library-hero-clock {
+    align-items: flex-start;
+    text-align: left;
+    margin-top: clamp(64px, 22vh, 220px);
+    margin-left: clamp(8px, 4vw, 64px);
+  }
+
+  .library-hero-scroll-btn {
+    align-self: center;
+  }
+}
+
+.library-hero-scroll-btn {
+  pointer-events: auto;
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid var(--wp-scroll-pill-border);
+  background-color: var(--wp-scroll-pill-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: var(--wp-scroll-pill-text);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.library-hero-scroll-btn:hover {
+  filter: brightness(1.04);
+}
+
+.library-hero-scroll-btn svg {
+  animation: wp-chevron-float 2.2s ease-in-out infinite;
+}
+
+@keyframes wp-chevron-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .library-hero-scroll-btn svg {
+    animation: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .library-hero-scroll-btn {
+    min-height: 48px;
+    padding: 12px 22px;
+  }
 }
 
 .library-section-title {

@@ -71,7 +71,7 @@ function syncToggleButton(buttonEl, theme) {
   buttonEl.classList.toggle('is-dark', isDark);
 }
 
-export function initThemeToggle(buttonEl) {
+export function initThemeToggle(buttonEl, { onChange } = {}) {
   const initialTheme = applyTheme(getCurrentTheme(), { persist: false });
   syncToggleButton(buttonEl, initialTheme);
 
@@ -79,6 +79,7 @@ export function initThemeToggle(buttonEl) {
     const nextTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
     const applied = applyTheme(nextTheme, { persist: true });
     syncToggleButton(buttonEl, applied);
+    onChange?.(applied);
   };
 
   buttonEl?.addEventListener('click', handleClick);
@@ -92,6 +93,7 @@ export function initThemeToggle(buttonEl) {
     const nextTheme = event.matches ? 'dark' : 'light';
     const applied = applyTheme(nextTheme, { persist: false });
     syncToggleButton(buttonEl, applied);
+    onChange?.(applied);
   };
 
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {

@@ -47,6 +47,7 @@ import {
   registerReminderTapListener,
 } from './goals/readingReminder.js';
 import { initThemeToggle } from './theme.js';
+import { createAnimeWallpaper } from './wallpaper/animeWallpaper.js';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3.0;
@@ -59,6 +60,16 @@ applyPlatformClass();
 initPdfWorker();
 
 const libraryScreenEl = document.getElementById('library-screen');
+const libraryWallpaperLayerEl = document.getElementById('library-wallpaper-layer');
+const libraryWallpaperCanvasEl = document.getElementById('library-wallpaper-canvas');
+const libraryWallpaperFallbackEl = document.getElementById('library-wallpaper-fallback');
+const libraryHeroEl = document.getElementById('library-hero');
+const libraryHeroScrollBtn = document.getElementById('library-hero-scroll-btn');
+const wallpaperClockTimeEl = document.getElementById('wallpaper-clock-time');
+const wallpaperClockDateEl = document.getElementById('wallpaper-clock-date');
+const wallpaperModeBtn = document.getElementById('wallpaper-mode-btn');
+const wallpaperModeLabelEl = document.getElementById('wallpaper-mode-label');
+const libraryContentEl = document.getElementById('library-content');
 const libraryGoalsSectionEl = document.getElementById('library-goals-section');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const readerScreenEl = document.getElementById('reader-screen');
@@ -633,7 +644,27 @@ const libraryView = createLibraryView({
   },
 });
 
-initThemeToggle(themeToggleBtn);
+let animeWallpaper = null;
+const themeController = initThemeToggle(themeToggleBtn, {
+  onChange: () => {
+    animeWallpaper?.onThemeChanged();
+  },
+});
+
+animeWallpaper = createAnimeWallpaper({
+  screenEl: libraryScreenEl,
+  layerEl: libraryWallpaperLayerEl,
+  canvasEl: libraryWallpaperCanvasEl,
+  fallbackImgEl: libraryWallpaperFallbackEl,
+  heroEl: libraryHeroEl,
+  scrollBtnEl: libraryHeroScrollBtn,
+  clockTimeEl: wallpaperClockTimeEl,
+  clockDateEl: wallpaperClockDateEl,
+  scrollContainerEl: libraryContentEl,
+  modeToggleBtn: wallpaperModeBtn,
+  modeToggleLabelEl: wallpaperModeLabelEl,
+  getTheme: () => themeController.getTheme(),
+});
 
 function showLibraryScreen() {
   state.screen = 'library';
@@ -641,10 +672,12 @@ function showLibraryScreen() {
   document.body.classList.remove('reader-chrome-hidden');
   readerScreenEl.hidden = true;
   libraryScreenEl.hidden = false;
+  animeWallpaper.setScreenActive(true);
 }
 
 function showReaderScreen() {
   state.screen = 'reader';
+  animeWallpaper.setScreenActive(false);
   goalsView?.hideTooltip?.();
   libraryView.revokeCoverUrls();
   libraryScreenEl.hidden = true;
@@ -1091,21 +1124,28 @@ window.addEventListener('keydown', (event) => {
 // Lưu ngay vị trí đang đọc và thời gian đọc khi tab bị ẩn hoặc app rời nền
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
+    animeWallpaper.setAppVisible(false);
     void saveReadingProgressNow();
     void readingTracker?.flush();
-  } else if (isAndroid && state.screen === 'library' && goalsView) {
-    void readingTracker?.flush().then(() => refreshLibrary());
+  } else {
+    animeWallpaper.setAppVisible(true);
+    if (isAndroid && state.screen === 'library' && goalsView) {
+      void readingTracker?.flush().then(() => refreshLibrary());
+    }
   }
 });
 window.addEventListener('pagehide', () => {
+  animeWallpaper.setAppVisible(false);
   void saveReadingProgressNow();
   void readingTracker?.flush();
 });
 void registerAppPauseListener(() => {
+  animeWallpaper.setAppVisible(false);
   readingTracker?.onAppPause();
   return saveReadingProgressNow();
 });
 void registerAppResumeListener(() => {
+  animeWallpaper.setAppVisible(true);
   readingTracker?.onAppResume();
   if (isAndroid && state.screen === 'library' && goalsView) {
     void (readingTracker?.flush() ?? Promise.resolve()).then(() => refreshLibrary());
