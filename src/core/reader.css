@@ -256,6 +256,10 @@
   background-color: var(--pdfr-btn-primary-hover);
 }
 
+.pdfr-root .back-to-library-btn {
+  font-weight: 600;
+}
+
 .pdfr-root .toolbar button:hover:not(:disabled) {
   background-color: var(--pdfr-btn-hover);
 }

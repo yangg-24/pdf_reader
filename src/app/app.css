@@ -291,6 +291,70 @@ body {
   display: none;
 }
 
+.file-picker-btn {
+  padding: 6px 12px;
+  min-height: 36px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-on-accent);
+  background-color: var(--btn-primary-bg);
+  border: 1px solid var(--btn-primary-border);
+  border-radius: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.file-picker-btn:hover {
+  background-color: var(--btn-primary-hover);
+}
+
+.status-banner {
+  padding: 10px calc(16px + env(safe-area-inset-right, 0px)) 10px
+    calc(16px + env(safe-area-inset-left, 0px));
+  font-size: 14px;
+  border-bottom: 1px solid transparent;
+}
+
+.status-banner--info {
+  color: var(--banner-info-text);
+  background-color: var(--banner-info-bg);
+  border-bottom-color: var(--banner-info-border);
+}
+
+.status-banner--error {
+  color: var(--banner-error-text);
+  background-color: var(--banner-error-bg);
+  border-bottom-color: var(--banner-error-border);
+}
+
+.toast-message {
+  position: fixed;
+  bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--toast-text);
+  background-color: var(--toast-bg);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+}
+
+.toast-message[hidden] {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .file-picker-btn {
+    min-width: 48px;
+    min-height: 48px;
+    padding: 8px 12px;
+  }
+}
+
 /* Màn hình Thư viện & Không gian chính 3 phần */
 .library-workspace {
   flex: 1;

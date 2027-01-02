@@ -1,128 +1,172 @@
 # PDF Reader
 
-Ứng dụng đọc PDF hỗ trợ học từ vựng: thư viện sách offline, 3 chế độ đọc (1 trang, 2 trang có hiệu ứng lật, liền mạch), đánh dấu từ, xuất Excel, sao lưu/khôi phục JSON, theo dõi thói quen đọc và nhắc giờ (Android). Gồm 3 bản build (**web**, **Android APK**, **macOS Tauri**) và **lõi tái dùng** (`@yangg/pdf-reader-core`).
+Ứng dụng đọc PDF và học từ vựng chạy trên **Web**, **Android** và **macOS**, đồng thời cung cấp gói lõi `@yangg/pdf-reader-core` để nhúng vào các dự án web khác. Toàn bộ dữ liệu được lưu cục bộ trên máy bằng IndexedDB, không cần backend.
+
+## Tính năng
+- Thư viện sách offline: thêm nhiều file PDF, tự tạo ảnh bìa, tiếp tục đọc đúng trang và mức zoom, xóa sách (tùy chọn giữ hoặc xóa từ vựng).
+- 3 chế độ đọc: 1 trang, 2 trang có hiệu ứng lật (`page-flip`), liền mạch.
+- Học từ vựng: bôi đen từ trong PDF, tự trích câu ngữ cảnh, highlight trực tiếp trên trang, sửa từ/nghĩa tại chỗ.
+- Xuất và sao lưu: xuất file Excel (`.xlsx`), sao lưu/khôi phục JSON.
+- Giao diện sáng/tối, hỗ trợ cảm ứng (pinch-to-zoom, nút bấm tối thiểu 48×48px), hình nền động màn chờ.
+- Tính năng riêng trên Android: đọc toàn màn hình ẩn/hiện thanh công cụ, thống kê thói quen đọc (bản đồ nhiệt, biểu đồ theo giờ/tuần), nhắc giờ đọc hằng ngày.
 
 ## Công nghệ
-- Vite `8.4.2` + JavaScript thuần (không framework, không backend)
-- `pdfjs-dist` `6.5.438` (bản legacy), `page-flip` `2.0.7`, ExcelJS
-- IndexedDB (`pdf-reader`, version 5, 6 store: `words`, `docs`, `bookFiles`, `readingDaily`, `readingHourly`, `appSettings`)
-- Capacitor 9 (Android), Tauri 2 (macOS)
+- **Web / UI:** Vite 8.4.2, JavaScript thuần (ES modules)
+- **PDF & Lật trang:** `pdfjs-dist` 6.5.438 (bản legacy), `page-flip` 2.0.7
+- **Lưu trữ & Xuất file:** IndexedDB (`pdf-reader`, version 5), ExcelJS
+- **Đa nền tảng:** Capacitor 9 (Android), Tauri 2 (macOS)
 
-## Cấu trúc dự án
-```text
-src/
-  core/        Lõi trình đọc độc lập (đóng gói thành @yangg/pdf-reader-core)
-    pdf/       Worker, loader, renderer (bản legacy), pinch-to-zoom
-    reader/    3 chế độ đọc (single, spread, continuous), pageView, modeMenu
-    word/      Chọn từ, highlight, bảng từ, backup JSON, xuất Excel
-    storage/   openDatabase.js (mở DB duy nhất v5) & wordDb.js
-    reader.css CSS lõi bọc dưới .pdfr-root (biến --pdfr-*, @keyframes pdfr-*)
-    index.js   Điểm vào công khai của lõi
-    package.json Gói lõi riêng (không dùng workspaces, không phụ thuộc Capacitor/Tauri)
-  platform/    web.js, capacitor.js, tauri.js, index.js (chọn bằng import() động)
-  app/         Vỏ ứng dụng: thư viện, thói quen đọc, hình nền anime, sáng/tối, app.css
-  main.js      Kết nối app + platform + createPdfReader()
-public/
-  cmaps/       Bảng mã CJK offline của PDF.js
-  standard_fonts/ Font chuẩn offline của PDF.js
-android/       Dự án Android (Capacitor 9)
-src-tauri/     Dự án macOS (Tauri 2)
-scripts/       copy-pdfjs-assets.mjs, sync-core-dist.mjs
-examples/      host.html (trang thử nhúng lõi có CSS riêng, gắn/gỡ 3 lần)
-```
+## Yêu cầu môi trường
+- Node.js 24+ (khuyến nghị) và npm
+- Android: JDK 21, Android Studio / Android SDK
+- macOS: Xcode Command Line Tools (`xcode-select --install`), Rust (`rustup`)
 
-## Chạy và build
+## Cài đặt và phát triển
 
-Cài đặt lần đầu:
 ```bash
 npm ci
 ```
 
-### 1. Bản Web
+### Web
 ```bash
-npm run dev      # chạy môi trường phát triển
-npm run build    # build ra dist/
-npm run preview  # xem thử bản build
+npm run dev       # Chạy dev server tại http://localhost:5173
+npm run build     # Build bản production vào dist/
+npm run preview   # Xem thử bản build
 ```
 
-### 2. Bản Android (APK)
+### Android (Capacitor 9)
 ```bash
 npm run build:android
 ```
-- **Debug APK**: `buildTypes.debug` có `applicationIdSuffix ".debug"` nên cài song song được với bản release.
-- **Release APK**: đặt 4 biến môi trường (`ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) rồi chạy `./gradlew assembleRelease` trong thư mục `android/`.
-- **GitHub Actions**: workflow [.github/workflows/build-android.yml](.github/workflows/build-android.yml) chạy thủ công (`workflow_dispatch`), có 2 job `build-apk-debug` và `build-apk-release` (cần 4 GitHub Secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`).
+Sau đó mở thư mục `android/` bằng Android Studio hoặc build qua Gradle:
+```bash
+cd android
+./gradlew assembleDebug
+```
 
-### 3. Bản macOS (Tauri 2)
-Yêu cầu máy macOS có cài Rust (`rustup`) và `xcode-select --install`.
+Bản debug dùng `applicationIdSuffix ".debug"` nên có thể cài song song với bản release.
+
+Để build APK release cục bộ, đặt 4 biến môi trường rồi chạy `assembleRelease`:
+- `ANDROID_KEYSTORE_PATH`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+```bash
+cd android
+./gradlew assembleRelease
+```
+
+Trên GitHub Actions, workflow [`.github/workflows/build-android.yml`](.github/workflows/build-android.yml) chạy thủ công (`workflow_dispatch`) gồm 2 job: `build-apk-debug` và `build-apk-release`. Cần cấu hình 4 repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+
+### macOS (Tauri 2)
 ```bash
 npm run build:mac
 ```
-(Chưa thêm workflow GitHub Actions cho macOS.)
+Kết quả đóng gói nằm trong `src-tauri/target/release/bundle/`.
 
-### 4. Đóng gói lõi tái dùng (`@yangg/pdf-reader-core`)
+## Cấu trúc thư mục
+
+```text
+├── src/
+│   ├── core/               # Lõi trình đọc PDF (đóng gói thành @yangg/pdf-reader-core)
+│   │   ├── pdf/            # Worker, loader, renderer, pinch-to-zoom
+│   │   ├── reader/         # singleMode, spreadMode, continuousMode, pageView, modeMenu
+│   │   ├── word/           # selection, highlights, wordList, store, backup, exportExcel
+│   │   ├── storage/        # openDatabase.js (IndexedDB v5), wordDb.js
+│   │   ├── reader.css      # CSS lõi cô lập dưới .pdfr-root (--pdfr-*, pdfr-*)
+│   │   ├── index.js        # Public API của lõi
+│   │   └── package.json    # Manifest riêng của gói lõi
+│   ├── platform/           # Adapter theo nền tảng (index, web, capacitor, tauri)
+│   ├── app/                # Vỏ ứng dụng: thư viện, thói quen đọc, hình nền, theme, app.css
+│   └── main.js             # Điểm khởi động ứng dụng
+├── public/
+│   ├── cmaps/              # Dữ liệu CMap cho PDF CJK (offline)
+│   └── standard_fonts/     # Font chuẩn cho PDF.js (offline)
+├── android/                # Project Android (Capacitor)
+├── src-tauri/              # Project macOS (Tauri 2)
+├── scripts/                # Script chép asset PDF.js và đồng bộ bản build lõi
+└── examples/
+    └── host.html           # Ví dụ nhúng lõi vào trang có CSS riêng
+```
+
+## Sử dụng gói lõi (`@yangg/pdf-reader-core`)
+
+Đóng gói từ repo này:
 ```bash
 npm run build:lib
 cd src/core && npm pack --pack-destination ../..
 ```
-Dự án Vite khác khi cài file `.tgz`:
+
+Cài đặt vào một dự án Vite khác và chép asset offline của PDF.js:
 ```bash
 npm install ./yangg-pdf-reader-core-0.1.0.tgz
 npx pdfr-copy-assets public/pdfjs
 ```
-Sau đó truyền `assetBaseUrl: '/pdfjs'` vào `createPdfReader(...)`.
 
-## API của lõi (`src/core/index.js`)
+Ví dụ khởi tạo:
 ```js
 import '@yangg/pdf-reader-core/reader.css';
 import { createPdfReader } from '@yangg/pdf-reader-core';
 
 const reader = createPdfReader(containerEl, {
-  platform,          // tùy chọn: { saveFile, features, isAndroid }
-  storage,           // tùy chọn: mặc định IndexedDB "pdf-reader" v5
-  assetBaseUrl: '/pdfjs', // đường dẫn tới pdf.worker.min.mjs, cmaps/, standard_fonts/
-  workerSrc: '',     // tùy chọn: ghi đè URL worker (dùng khi bundler đóng gói sẵn worker)
-  features,          // { fitContainer, fullscreenChrome, spreadFastFlip, isAndroid }
-  initialMode: 'single', // 'single' | 'spread' | 'continuous'
-  showBackButton,
-  backButtonLabel: '← Thư viện',
-  onBack,
-  onPageChange,      // ({ docId, page, totalPages, label, zoom })
-  onZoomChange,      // ({ docId, zoom, page })
-  onModeChange,      // (mode)
-  onWordAdd,         // (entry)
-  onWordChange,      // (payload)
-  onActivity,        // () — dùng cho bộ đếm thói quen đọc
-  onError,           // (error)
-  isExternalDialogOpen,
+  assetBaseUrl: '/pdfjs',
+  initialMode: 'single',
+  platform: {
+    saveFile: async (blob, fileName, mimeType) => {
+      // Lưu hoặc tải file
+      return true;
+    },
+  },
+  onPageChange: ({ docId, page, totalPages, zoom }) => {},
+  onZoomChange: ({ docId, zoom, page }) => {},
+  onModeChange: (mode) => {},
+  onWordAdd: (entry) => {},
+  onWordChange: (payload) => {},
+  onActivity: () => {},
+  onError: (error) => {},
 });
 
-await reader.open(blob, { docId, docName, initialPage: 1, initialZoom: 1 });
-await reader.goToPage(5);
-await reader.setMode('spread');
-await reader.setZoom(1.25);
-reader.getZoom();
-reader.getPageCount();
-reader.getCurrentPage();
-reader.getMode();
-reader.handleBack();
-reader.refreshLayout({ force: false });
-reader.setTheme('dark'); // 'light' | 'dark'
-await reader.destroy();
+await reader.open(pdfBlob, {
+  docId,
+  docName: 'sample.pdf',
+  initialPage: 1,
+  initialZoom: 1,
+});
 ```
 
-## Tạo dự án mới từ template
-Khi tạo repo mới từ template này, đổi các thông tin sau:
-1. **appId Android**: `capacitor.config.json` (`appId`), `android/app/build.gradle` (`namespace`, `applicationId`), tên package Java trong `android/app/src/main/java/`.
-2. **identifier Tauri**: `src-tauri/tauri.conf.json` (`identifier`, `productName`, `windows[0].title`).
-3. **Tên ứng dụng & tiêu đề**: `index.html` (`<title>`), `capacitor.config.json` (`appName`).
-4. **Tên database IndexedDB**: `src/core/storage/openDatabase.js` (`DB_NAME`).
-5. **Keystore & GitHub Secrets**: tạo keystore mới riêng cho ứng dụng mới, không dùng lại keystore hoặc mật khẩu cũ.
-6. **Hình nền & nhận diện**: thay hoặc xóa `src/app/assets/wallpaper/` và `src/app/wallpaper/` nếu không dùng.
+Các phương thức trả về từ `createPdfReader(...)`:
+- `open(blob, options)` / `close()`
+- `goToPage(page)` / `getCurrentPage()` / `getPageCount()`
+- `setMode(mode)` / `getMode()` (`'single' | 'spread' | 'continuous'`)
+- `setZoom(zoom)` / `getZoom()`
+- `handleBack()`
+- `refreshLayout(options)`
+- `setTheme(theme)` (`'light' | 'dark'`)
+- `destroy()`
 
-## Danh sách kiểm tra trước khi phát hành
-- [ ] Mở, thêm, xóa sách; đọc tiếp đúng trang và zoom.
-- [ ] 3 chế độ đọc, lật trang, chạm hai bên, toàn màn hình (Android).
-- [ ] Bôi đen, thêm từ, sửa nghĩa, xuất Excel, sao lưu và khôi phục JSON.
-- [ ] Thói quen đọc và nhắc giờ (Android).
-- [ ] Tắt mạng vẫn dùng được (APK, macOS); cài đè APK không mất dữ liệu.
+Các tùy chọn khác: `storage` (mặc định IndexedDB `pdf-reader` v5), `workerSrc`, `features`, `showBackButton`, `backButtonLabel`, `onBack`, `isExternalDialogOpen`.
+
+## Dữ liệu lưu trữ
+Database IndexedDB `pdf-reader` (version 5) gồm 6 object store:
+- `words` — danh sách từ đã đánh dấu (index `docId`)
+- `docs` — thông tin sách, ảnh bìa, trang và mức zoom đang đọc
+- `bookFiles` — nội dung file PDF (`Blob`)
+- `readingDaily` — tổng thời gian đọc theo ngày
+- `readingHourly` — thời gian đọc theo khung giờ địa phương (0–23)
+- `appSettings` — cài đặt mục tiêu và nhắc giờ đọc
+
+## Tạo dự án mới từ template
+1. Đổi `appId` trong `capacitor.config.json`, `namespace`/`applicationId` trong `android/app/build.gradle` và package Java tương ứng trong `android/app/src/main/java/`.
+2. Đổi `identifier`, `productName`, `windows[0].title` trong `src-tauri/tauri.conf.json`.
+3. Đổi `<title>` trong `index.html` và `appName` trong `capacitor.config.json`.
+4. Đổi `DB_NAME` trong `src/core/storage/openDatabase.js`.
+5. Tạo keystore Android và GitHub Secrets mới cho dự án mới.
+6. Thay hoặc gỡ `src/app/assets/wallpaper/` và `src/app/wallpaper/` nếu không sử dụng.
+
+## Kiểm tra trước khi phát hành
+- [ ] Thêm, mở, xóa sách; khôi phục đúng trang và mức zoom khi mở lại.
+- [ ] Chuyển đổi 3 chế độ đọc, lật trang, chạm hai bên, toàn màn hình (Android).
+- [ ] Bôi đen từ, thêm vào bảng, sửa nghĩa, xuất Excel, sao lưu và khôi phục JSON.
+- [ ] Thống kê thói quen đọc và nhắc giờ hằng ngày (Android).
+- [ ] Hoạt động offline trên APK và macOS; cài đè APK release không mất dữ liệu.
