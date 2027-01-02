@@ -1,4 +1,4 @@
-import { deleteWord, getWordsByDoc, putWord } from './db.js';
+import { deleteWord, getWordsByDoc, putWord } from '../core/storage/wordDb.js';
 
 const RECT_TOLERANCE = 1.5;
 const STORAGE_WARNING_MESSAGE = 'Không lưu được, dữ liệu sẽ mất khi đóng trang';

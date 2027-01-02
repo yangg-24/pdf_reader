@@ -1,4 +1,4 @@
-import { addReadingStatsBatch } from '../word/db.js';
+import { addReadingStatsBatch } from '../app/db.js';
 import {
   DEFAULT_GOAL_MINUTES,
   splitDurationByLocalDay,

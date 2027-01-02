@@ -1,385 +1,42 @@
-const DB_NAME = 'pdf-reader';
-const DB_VERSION = 5;
-const STORE_NAME = 'words';
-const DOCS_STORE_NAME = 'docs';
-const BOOK_FILES_STORE_NAME = 'bookFiles';
-const READING_DAILY_STORE_NAME = 'readingDaily';
-const READING_HOURLY_STORE_NAME = 'readingHourly';
-const APP_SETTINGS_STORE_NAME = 'appSettings';
-const DOC_ID_INDEX = 'docId';
-
-let dbPromise = null;
-let hasRequestedPersist = false;
-
-function normalizeText(value) {
-  return typeof value === 'string' ? value.normalize('NFC') : '';
-}
-
-function isQuotaExceededError(error) {
-  if (!error) {
-    return false;
-  }
-  return (
-    error.name === 'QuotaExceededError' ||
-    error.code === 22 ||
-    error.code === 1014
-  );
-}
-
-// Chuyển lỗi IndexedDB sang thông báo tiếng Việt, giữ tên QuotaExceededError khi đầy bộ nhớ
-function createDbError(error, fallbackMessage) {
-  if (isQuotaExceededError(error)) {
-    const quotaError = new Error(
-      'Bộ nhớ lưu trữ đã đầy, không thể lưu thêm dữ liệu sách.'
-    );
-    quotaError.name = 'QuotaExceededError';
-    return quotaError;
-  }
-  return error instanceof Error ? error : new Error(fallbackMessage);
-}
-
-// Chuẩn hóa bản ghi sách đọc từ IndexedDB để tương thích bản ghi cũ thiếu trường mới
-export function normalizeDocRecord(raw) {
-  if (!raw || typeof raw !== 'object') {
-    return null;
-  }
-
-  const docId = normalizeText(String(raw.docId ?? '')).trim();
-  if (!docId) {
-    return null;
-  }
-
-  const lastPage =
-    typeof raw.lastPage === 'number' && Number.isInteger(raw.lastPage) && raw.lastPage >= 1
-      ? raw.lastPage
-      : 1;
-  const zoom =
-    typeof raw.zoom === 'number' && Number.isFinite(raw.zoom) && raw.zoom > 0
-      ? raw.zoom
-      : 1.0;
-
-  return {
-    docId,
-    name: normalizeText(raw.name ?? ''),
-    size: typeof raw.size === 'number' && Number.isFinite(raw.size) && raw.size >= 0 ? raw.size : 0,
-    pageCount:
-      typeof raw.pageCount === 'number' && Number.isInteger(raw.pageCount) && raw.pageCount > 0
-        ? raw.pageCount
-        : 0,
-    cover: raw.cover instanceof Blob ? raw.cover : null,
-    lastPage,
-    zoom,
-    addedAt:
-      typeof raw.addedAt === 'number' && Number.isFinite(raw.addedAt) && raw.addedAt >= 0
-        ? raw.addedAt
-        : 0,
-    lastOpenedAt:
-      typeof raw.lastOpenedAt === 'number' &&
-      Number.isFinite(raw.lastOpenedAt) &&
-      raw.lastOpenedAt >= 0
-        ? raw.lastOpenedAt
-        : 0,
-  };
-}
-
-// Yêu cầu trình duyệt giữ dữ liệu bền vững (chỉ gọi một lần, bỏ qua nếu bị từ chối)
-export async function requestPersistentStorage() {
-  if (hasRequestedPersist) {
-    return false;
-  }
-  hasRequestedPersist = true;
-
-  if (typeof navigator === 'undefined' || typeof navigator.storage?.persist !== 'function') {
-    return false;
-  }
-
-  try {
-    return await navigator.storage.persist();
-  } catch {
-    return false;
-  }
-}
-
-// Ước lượng dung lượng đã dùng và hạn mức bộ nhớ trình duyệt/WebView
-export async function getStorageEstimate() {
-  if (typeof navigator === 'undefined' || typeof navigator.storage?.estimate !== 'function') {
-    return null;
-  }
-
-  try {
-    const estimate = await navigator.storage.estimate();
-    return {
-      usage: typeof estimate?.usage === 'number' && Number.isFinite(estimate.usage) ? estimate.usage : 0,
-      quota: typeof estimate?.quota === 'number' && Number.isFinite(estimate.quota) ? estimate.quota : 0,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// Mở kết nối IndexedDB "pdf-reader" (version 5); tạo an toàn từng store nếu chưa tồn tại
-function openDatabase() {
-  if (dbPromise) {
-    return dbPromise;
-  }
-
-  if (typeof indexedDB === 'undefined') {
-    return Promise.reject(new Error('Trình duyệt không hỗ trợ IndexedDB.'));
-  }
-
-  dbPromise = new Promise((resolve, reject) => {
-    let request;
-    try {
-      request = indexedDB.open(DB_NAME, DB_VERSION);
-    } catch (error) {
-      dbPromise = null;
-      reject(error);
-      return;
-    }
-
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      let wordsStore;
-
-      // Giữ nguyên dữ liệu "words", "docs", "bookFiles" cũ: chỉ tạo store/index khi chưa có
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        wordsStore = db.createObjectStore(STORE_NAME, { keyPath: 'id' });
-      } else {
-        wordsStore = request.transaction.objectStore(STORE_NAME);
-      }
-
-      if (!wordsStore.indexNames.contains(DOC_ID_INDEX)) {
-        wordsStore.createIndex(DOC_ID_INDEX, DOC_ID_INDEX, { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains(DOCS_STORE_NAME)) {
-        db.createObjectStore(DOCS_STORE_NAME, { keyPath: 'docId' });
-      }
-
-      if (!db.objectStoreNames.contains(BOOK_FILES_STORE_NAME)) {
-        db.createObjectStore(BOOK_FILES_STORE_NAME, { keyPath: 'docId' });
-      }
-
-      // Version 4: thêm store lưu lịch sử đọc theo ngày và cài đặt mục tiêu/nhắc giờ
-      if (!db.objectStoreNames.contains(READING_DAILY_STORE_NAME)) {
-        db.createObjectStore(READING_DAILY_STORE_NAME, { keyPath: 'dateKey' });
-      }
-
-      if (!db.objectStoreNames.contains(APP_SETTINGS_STORE_NAME)) {
-        db.createObjectStore(APP_SETTINGS_STORE_NAME, { keyPath: 'key' });
-      }
-
-      // Version 5: thêm store lưu thời gian đọc theo từng khung giờ địa phương (0–23)
-      // Giữ nguyên toàn bộ store cũ và dữ liệu hiện có; ngày cũ chưa có bản ghi sẽ tính 0 giờ
-      if (!db.objectStoreNames.contains(READING_HOURLY_STORE_NAME)) {
-        db.createObjectStore(READING_HOURLY_STORE_NAME, { keyPath: 'dateKey' });
-      }
-    };
-
-    request.onsuccess = () => {
-      const db = request.result;
-
-      db.onversionchange = () => {
-        db.close();
-        dbPromise = null;
-      };
-
-      db.onclose = () => {
-        dbPromise = null;
-      };
-
-      resolve(db);
-    };
-
-    request.onerror = () => {
-      dbPromise = null;
-      reject(request.error ?? new Error('Không thể mở IndexedDB.'));
-    };
-
-    request.onblocked = () => {
-      dbPromise = null;
-      reject(new Error('IndexedDB đang bị chặn bởi tab khác.'));
-    };
-  });
-
-  return dbPromise;
-}
-
-// Lấy toàn bộ từ thuộc một docId qua index "docId"
-export async function getWordsByDoc(docId) {
-  if (!docId) {
-    return [];
-  }
-
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const index = store.index(DOC_ID_INDEX);
-    const request = index.getAll(IDBKeyRange.only(docId));
-
-    request.onsuccess = () => {
-      resolve(Array.isArray(request.result) ? request.result : []);
-    };
-
-    request.onerror = () => {
-      reject(request.error ?? new Error('Không thể đọc danh sách từ từ IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch đọc IndexedDB bị hủy.'));
-    };
-  });
-}
-
-// Thêm mới hoặc cập nhật một bản ghi từ trong store "words"
-export async function putWord(word) {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.put(word);
-
-    request.onerror = () => {
-      reject(request.error ?? new Error('Không thể ghi từ vào IndexedDB.'));
-    };
-
-    transaction.oncomplete = () => {
-      resolve(word);
-    };
-
-    transaction.onerror = () => {
-      reject(transaction.error ?? new Error('Lỗi giao dịch ghi IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch ghi IndexedDB bị hủy.'));
-    };
-  });
-}
-
-// Xóa một bản ghi từ theo id khỏi store "words"
-export async function deleteWord(id) {
-  if (!id) {
-    return;
-  }
-
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.delete(id);
-
-    request.onerror = () => {
-      reject(request.error ?? new Error('Không thể xóa từ khỏi IndexedDB.'));
-    };
-
-    transaction.oncomplete = () => {
-      resolve();
-    };
-
-    transaction.onerror = () => {
-      reject(transaction.error ?? new Error('Lỗi giao dịch xóa IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch xóa IndexedDB bị hủy.'));
-    };
-  });
-}
-
-// Lấy toàn bộ từ của mọi PDF trong store "words"
-export async function getAllWords() {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.getAll();
-
-    request.onsuccess = () => {
-      resolve(Array.isArray(request.result) ? request.result : []);
-    };
-
-    request.onerror = () => {
-      reject(request.error ?? new Error('Không thể đọc toàn bộ từ từ IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch đọc IndexedDB bị hủy.'));
-    };
-  });
-}
-
-// Lấy danh sách id hiện có trong store "words" để kiểm tra trùng lặp trước khi khôi phục
-export async function getAllWordIds() {
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.getAllKeys();
-
-    request.onsuccess = () => {
-      resolve(Array.isArray(request.result) ? request.result.map(String) : []);
-    };
-
-    request.onerror = () => {
-      reject(request.error ?? new Error('Không thể đọc danh sách khóa từ IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch đọc IndexedDB bị hủy.'));
-    };
-  });
-}
-
-// Thêm hàng loạt từ mới vào store "words", tự động bỏ qua các id đã tồn tại (không ghi đè)
-export async function addWordsIfMissing(words) {
-  if (!Array.isArray(words) || words.length === 0) {
-    return { addedCount: 0, skippedCount: 0 };
-  }
-
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const keysRequest = store.getAllKeys();
-
-    let addedCount = 0;
-    let skippedCount = 0;
-
-    keysRequest.onsuccess = () => {
-      const existingIds = new Set(
-        Array.isArray(keysRequest.result) ? keysRequest.result.map(String) : []
-      );
-
-      for (const word of words) {
-        if (!word || typeof word.id !== 'string' || existingIds.has(word.id)) {
-          skippedCount += 1;
-          continue;
-        }
-        existingIds.add(word.id);
-        store.add(word);
-        addedCount += 1;
-      }
-    };
-
-    keysRequest.onerror = () => {
-      reject(keysRequest.error ?? new Error('Không thể kiểm tra dữ liệu hiện có trong IndexedDB.'));
-    };
-
-    transaction.oncomplete = () => {
-      resolve({ addedCount, skippedCount });
-    };
-
-    transaction.onerror = () => {
-      reject(transaction.error ?? new Error('Lỗi giao dịch ghi dữ liệu khôi phục vào IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(transaction.error ?? new Error('Giao dịch khôi phục IndexedDB bị hủy.'));
-    };
-  });
-}
+import {
+  APP_SETTINGS_STORE_NAME,
+  BOOK_FILES_STORE_NAME,
+  DOCS_STORE_NAME,
+  DOC_ID_INDEX,
+  READING_DAILY_STORE_NAME,
+  READING_HOURLY_STORE_NAME,
+  WORDS_STORE_NAME,
+  createDbError,
+  getStorageEstimate,
+  normalizeDbText,
+  normalizeDocRecord,
+  openDatabase,
+  requestPersistentStorage,
+} from '../core/storage/openDatabase.js';
+import {
+  addWordsIfMissing,
+  deleteWord,
+  getAllWordIds,
+  getAllWords,
+  getDoc,
+  getWordsByDoc,
+  putWord,
+  updateDocProgress,
+} from '../core/storage/wordDb.js';
+
+export {
+  addWordsIfMissing,
+  deleteWord,
+  getAllWordIds,
+  getAllWords,
+  getDoc,
+  getStorageEstimate,
+  getWordsByDoc,
+  normalizeDocRecord,
+  putWord,
+  requestPersistentStorage,
+  updateDocProgress,
+};
 
 // Đọc toàn bộ danh sách sách trong "docs" kèm trạng thái có file trong "bookFiles" hay chưa
 export async function getAllDocs() {
@@ -400,7 +57,7 @@ export async function getAllDocs() {
 
     keysRequest.onsuccess = () => {
       const keys = Array.isArray(keysRequest.result) ? keysRequest.result : [];
-      fileKeySet = new Set(keys.map((key) => normalizeText(String(key)).trim()));
+      fileKeySet = new Set(keys.map((key) => normalizeDbText(String(key)).trim()));
     };
 
     docsRequest.onerror = () => {
@@ -438,36 +95,9 @@ export async function getAllDocs() {
   });
 }
 
-// Đọc thông tin một cuốn sách theo docId (chuẩn hóa các trường còn thiếu)
-export async function getDoc(docId) {
-  const normalizedId = normalizeText(String(docId ?? '')).trim();
-  if (!normalizedId) {
-    return null;
-  }
-
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(DOCS_STORE_NAME, 'readonly');
-    const store = transaction.objectStore(DOCS_STORE_NAME);
-    const request = store.get(normalizedId);
-
-    request.onsuccess = () => {
-      resolve(normalizeDocRecord(request.result));
-    };
-
-    request.onerror = () => {
-      reject(createDbError(request.error, 'Không thể đọc thông tin sách từ IndexedDB.'));
-    };
-
-    transaction.onabort = () => {
-      reject(createDbError(transaction.error, 'Giao dịch đọc thông tin sách bị hủy.'));
-    };
-  });
-}
-
 // Lấy Blob file PDF gốc từ store "bookFiles" theo docId
 export async function getBookFile(docId) {
-  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  const normalizedId = normalizeDbText(String(docId ?? '')).trim();
   if (!normalizedId) {
     return null;
   }
@@ -494,7 +124,6 @@ export async function getBookFile(docId) {
 }
 
 // Lưu metadata vào "docs" và file gốc vào "bookFiles" trong CÙNG MỘT transaction
-// (Mọi bước bất đồng bộ như hash, đếm trang, vẽ bìa phải hoàn tất trước khi gọi hàm này)
 export async function saveBook({
   docId,
   name,
@@ -504,7 +133,7 @@ export async function saveBook({
   blob,
   now = Date.now(),
 }) {
-  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  const normalizedId = normalizeDbText(String(docId ?? '')).trim();
   if (!normalizedId) {
     throw new Error('Thiếu mã docId hợp lệ để lưu sách.');
   }
@@ -512,7 +141,7 @@ export async function saveBook({
     throw new Error('Thiếu dữ liệu file PDF để lưu sách.');
   }
 
-  const normalizedName = normalizeText(name ?? '');
+  const normalizedName = normalizeDbText(name ?? '');
   const safeSize = typeof size === 'number' && Number.isFinite(size) && size >= 0 ? size : blob.size;
   const safePageCount =
     typeof pageCount === 'number' && Number.isInteger(pageCount) && pageCount > 0 ? pageCount : 0;
@@ -643,89 +272,16 @@ export async function saveBook({
   });
 }
 
-// Cập nhật vị trí trang đang đọc, mức zoom và thời điểm mở gần nhất vào store "docs"
-export async function updateDocProgress(docId, { lastPage, zoom, lastOpenedAt } = {}) {
-  const normalizedId = normalizeText(String(docId ?? '')).trim();
-  if (!normalizedId) {
-    return null;
-  }
-
-  const db = await openDatabase();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(DOCS_STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(DOCS_STORE_NAME);
-    const getRequest = store.get(normalizedId);
-    let updatedRecord = null;
-    let settled = false;
-
-    function fail(error, fallbackMessage) {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      reject(createDbError(error, fallbackMessage));
-    }
-
-    getRequest.onsuccess = () => {
-      const existing = normalizeDocRecord(getRequest.result);
-      if (!existing) {
-        return;
-      }
-
-      updatedRecord = {
-        ...existing,
-        lastPage:
-          typeof lastPage === 'number' && Number.isInteger(lastPage) && lastPage >= 1
-            ? lastPage
-            : existing.lastPage,
-        zoom:
-          typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0
-            ? zoom
-            : existing.zoom,
-        lastOpenedAt:
-          typeof lastOpenedAt === 'number' && Number.isFinite(lastOpenedAt) && lastOpenedAt >= 0
-            ? lastOpenedAt
-            : existing.lastOpenedAt,
-      };
-
-      const putRequest = store.put(updatedRecord);
-      putRequest.onerror = () => {
-        fail(putRequest.error, 'Không thể lưu tiến độ đọc sách vào IndexedDB.');
-      };
-    };
-
-    getRequest.onerror = () => {
-      fail(getRequest.error, 'Không thể đọc thông tin sách để cập nhật tiến độ.');
-    };
-
-    transaction.oncomplete = () => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      resolve(updatedRecord);
-    };
-
-    transaction.onerror = () => {
-      fail(transaction.error, 'Lỗi giao dịch cập nhật tiến độ đọc.');
-    };
-
-    transaction.onabort = () => {
-      fail(transaction.error, 'Giao dịch cập nhật tiến độ đọc bị hủy.');
-    };
-  });
-}
-
 // Xóa sách khỏi "docs" và "bookFiles"; tùy chọn xóa kèm toàn bộ từ thuộc docId trong "words"
 export async function deleteBook(docId, { deleteWords = false } = {}) {
-  const normalizedId = normalizeText(String(docId ?? '')).trim();
+  const normalizedId = normalizeDbText(String(docId ?? '')).trim();
   if (!normalizedId) {
     return { deletedWordsCount: 0 };
   }
 
   const db = await openDatabase();
   const storeNames = deleteWords
-    ? [DOCS_STORE_NAME, BOOK_FILES_STORE_NAME, STORE_NAME]
+    ? [DOCS_STORE_NAME, BOOK_FILES_STORE_NAME, WORDS_STORE_NAME]
     : [DOCS_STORE_NAME, BOOK_FILES_STORE_NAME];
 
   return new Promise((resolve, reject) => {
@@ -755,7 +311,7 @@ export async function deleteBook(docId, { deleteWords = false } = {}) {
     };
 
     if (deleteWords) {
-      const wordsStore = transaction.objectStore(STORE_NAME);
+      const wordsStore = transaction.objectStore(WORDS_STORE_NAME);
       const docIndex = wordsStore.index(DOC_ID_INDEX);
       const cursorReq = docIndex.openKeyCursor(IDBKeyRange.only(normalizedId));
 
@@ -898,10 +454,11 @@ export async function addReadingSecondsBatch(entries, goalMinutes) {
       getReq.onsuccess = () => {
         const existing = getReq.result;
         const prevSeconds =
-          typeof existing?.seconds === 'number' && Number.isFinite(existing.seconds) && existing.seconds >= 0
+          typeof existing?.seconds === 'number' &&
+          Number.isFinite(existing.seconds) &&
+          existing.seconds >= 0
             ? existing.seconds
             : 0;
-        // Giữ nguyên goalMinutes đã ghi của ngày nếu đã tồn tại để không làm đổi kết quả ngày cũ
         const recordGoal =
           typeof existing?.goalMinutes === 'number' && existing.goalMinutes >= 1
             ? existing.goalMinutes
@@ -1008,7 +565,6 @@ export async function addReadingStatsBatch(dailyEntries, hourlyEntries, goalMinu
       ? Math.round(goalMinutes)
       : 10;
 
-  // Gom nhóm các phần tử theo dateKey để chỉ đọc/ghi 1 lần cho mỗi ngày
   const hourlyByDate = new Map();
   for (const item of validHourly) {
     let bucket = hourlyByDate.get(item.dateKey);
@@ -1112,7 +668,10 @@ export async function updateTodayReadingGoal(todayKey, newGoalMinutes) {
   const safeGoal = Math.max(1, Math.min(600, Math.round(newGoalMinutes)));
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction([APP_SETTINGS_STORE_NAME, READING_DAILY_STORE_NAME], 'readwrite');
+    const transaction = db.transaction(
+      [APP_SETTINGS_STORE_NAME, READING_DAILY_STORE_NAME],
+      'readwrite'
+    );
     const settingsStore = transaction.objectStore(APP_SETTINGS_STORE_NAME);
     const dailyStore = transaction.objectStore(READING_DAILY_STORE_NAME);
     let updatedToday = null;
@@ -1126,7 +685,10 @@ export async function updateTodayReadingGoal(todayKey, newGoalMinutes) {
       reject(createDbError(error, fallbackMessage));
     }
 
-    const putSettingReq = settingsStore.put({ key: 'readingGoal', value: { goalMinutes: safeGoal } });
+    const putSettingReq = settingsStore.put({
+      key: 'readingGoal',
+      value: { goalMinutes: safeGoal },
+    });
     putSettingReq.onerror = () => {
       fail(putSettingReq.error, 'Không thể lưu mục tiêu đọc.');
     };
@@ -1135,7 +697,9 @@ export async function updateTodayReadingGoal(todayKey, newGoalMinutes) {
     getTodayReq.onsuccess = () => {
       const existing = getTodayReq.result;
       const seconds =
-        typeof existing?.seconds === 'number' && Number.isFinite(existing.seconds) && existing.seconds >= 0
+        typeof existing?.seconds === 'number' &&
+        Number.isFinite(existing.seconds) &&
+        existing.seconds >= 0
           ? existing.seconds
           : 0;
       updatedToday = {

@@ -20,7 +20,7 @@ import {
   getStorageEstimate,
   requestPersistentStorage,
   updateDocProgress,
-} from './word/db.js';
+} from './app/db.js';
 import {
   exportBackupToJson,
   parseAndValidateBackupFile,
