@@ -40,7 +40,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - Thư viện được cài: `@tauri-apps/api`, `@tauri-apps/cli`, `@tauri-apps/plugin-dialog`,
   `@tauri-apps/plugin-fs`.
 
-## [ ] 4. App macOS
+## [x] 4. App macOS
 - `npx tauri init` (dùng `--ci` hoặc tạo `src-tauri/` không tương tác): identifier
   `com.yangg.pdfreader`, frontendDist `../dist`, devUrl `http://localhost:5173`,
   trước dev `npm run dev`, trước build `npm run build`.
@@ -49,6 +49,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - Thêm script `build:mac`. (Chưa thêm workflow macOS.)
 - Xong khi: `npm run build:mac` ra `.app` nếu máy chạy agent là Mac; nếu là Windows/Linux thì
   kiểm tra cấu hình `src-tauri/` hợp lệ và ghi rõ `"chưa kiểm tra build .app"`.
+  (Chưa kiểm tra build `.app` — máy hiện tại là Windows, chưa cài Rust/Cargo.)
 
 ## [ ] 5. APK release
 - `android/app/build.gradle`: thêm `applicationIdSuffix ".debug"` cho `buildTypes.debug`.

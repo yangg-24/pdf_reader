@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "build:android": "vite build && cap sync android",
+    "build:mac": "tauri build",
     "preview": "vite preview"
   },
   "dependencies": {
