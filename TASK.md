@@ -51,7 +51,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
   kiểm tra cấu hình `src-tauri/` hợp lệ và ghi rõ `"chưa kiểm tra build .app"`.
   (Chưa kiểm tra build `.app` — máy hiện tại là Windows, chưa cài Rust/Cargo.)
 
-## [ ] 5. APK release
+## [x] 5. APK release
 - `android/app/build.gradle`: thêm `applicationIdSuffix ".debug"` cho `buildTypes.debug`.
 - `signingConfigs.release` đọc biến môi trường (`ANDROID_KEYSTORE_PATH`,
   `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEYSTORE_ALIAS`, `ANDROID_KEY_PASSWORD`) và bọc điều kiện
@@ -60,6 +60,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - `.github/workflows/build-android.yml`: giữ job `debug` (`assembleDebug`) và thêm job `release`
   (giải mã keystore từ secret vào `$RUNNER_TEMP` không in log, chạy `assembleRelease`, tải lên `app-release.apk`).
 - `.gitignore` thêm `*.jks`, `*.keystore`, `*.p12`.
+  (Chưa kiểm tra chạy workflow `assembleRelease` trên GitHub Actions — cần 4 GitHub Secrets/keystore.)
 
 ## [ ] 6. Tách lõi vào `src/core/`
 - Đưa `pdf/`, `word/` và các chế độ đọc trong `src/reader/` vào `src/core/`.
