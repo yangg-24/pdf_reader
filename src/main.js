@@ -211,10 +211,16 @@ const libraryView = createLibraryView({
   },
 });
 
+const appWorkerSrc = new URL(
+  'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
+  import.meta.url
+).toString();
+
 // Vỏ ứng dụng chỉ giao tiếp với lõi trình đọc qua API createPdfReader()
 const reader = createPdfReader(readerScreenEl, {
   platform,
   storage: createDefaultWordStorage(),
+  workerSrc: appWorkerSrc,
   features: platform.features,
   initialMode: loadSavedReaderMode(),
   backButtonLabel: '← Thư viện',

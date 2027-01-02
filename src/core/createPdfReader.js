@@ -242,6 +242,7 @@ export function createPdfReader(
     platform = null,
     storage = null,
     assetBaseUrl = '',
+    workerSrc = '',
     features = null,
     initialMode = 'single',
     showBackButton,
@@ -274,7 +275,7 @@ export function createPdfReader(
   const resolvedStorage = storage ?? createDefaultWordStorage();
   const saveFile = typeof platform?.saveFile === 'function' ? platform.saveFile : null;
 
-  initPdfWorker(assetBaseUrl);
+  initPdfWorker(assetBaseUrl, workerSrc);
   activeReaderCount += 1;
 
   const dom = buildReaderDom(resolvedShowBackButton, backButtonLabel);

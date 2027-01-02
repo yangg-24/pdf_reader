@@ -8,6 +8,8 @@
     "build": "vite build",
     "build:android": "vite build && cap sync android",
     "build:mac": "tauri build",
+    "build:lib": "vite build --config vite.lib.config.js && node scripts/sync-core-dist.mjs",
+    "copy:pdfjs-assets": "node scripts/copy-pdfjs-assets.mjs public",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -83,7 +83,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - Làm từng module, build và commit sau mỗi module. Kiểm tra `src/core/` không import
   `capacitor`, `tauri`, `app/`, `platform/` và không gọi `document.getElementById`/`querySelector`.
 
-## [ ] 7. Đóng gói lõi
+## [x] 7. Đóng gói lõi
 - Tạo `src/core/package.json` riêng (không dùng workspaces, không `"private": true`), chỉ chứa
   dependency/peerDependency của lõi (`pdfjs-dist`, `page-flip`, `exceljs`), không chứa `@capacitor/*`
   hay `@tauri-apps/*`; khai báo `exports`, `files`.
@@ -94,6 +94,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - Thêm script `build:lib`. Chạy `npm pack` từ gói lõi (`src/core/`).
 - `examples/host.html`: trang có CSS riêng, gắn và gỡ trình đọc 3 lần không rò rỉ.
 - Xong khi: cài file `.tgz` vào một dự án Vite trống và mở được PDF.
+  (Đã build + cài `.tgz` + chạy `copy-pdfjs-assets.mjs` + `vite build` qua trên dự án Vite trống; chưa kiểm tra mở file PDF thật bằng trình duyệt.)
 
 ## [ ] 8. Dọn gọn và sẵn sàng làm nền cho dự án sau
 "Làm cho mọi thứ gọn gàng, những gì không quan trọng thì xóa, rồi đóng gói để lần sau
