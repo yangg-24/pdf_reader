@@ -64,12 +64,21 @@ const libraryWallpaperLayerEl = document.getElementById('library-wallpaper-layer
 const libraryWallpaperCanvasEl = document.getElementById('library-wallpaper-canvas');
 const libraryWallpaperFallbackEl = document.getElementById('library-wallpaper-fallback');
 const libraryHeroEl = document.getElementById('library-hero');
+const libraryWorkspaceEl = document.getElementById('library-workspace');
 const libraryHeroScrollBtn = document.getElementById('library-hero-scroll-btn');
+const wallpaperHomeBtn = document.getElementById('wallpaper-home-btn');
 const wallpaperClockTimeEl = document.getElementById('wallpaper-clock-time');
 const wallpaperClockDateEl = document.getElementById('wallpaper-clock-date');
 const wallpaperModeBtn = document.getElementById('wallpaper-mode-btn');
 const wallpaperModeLabelEl = document.getElementById('wallpaper-mode-label');
+const libraryHeaderTitleEl = document.getElementById('library-header-title');
+const librarySectionTabsEl = document.getElementById('library-section-tabs');
+const homeTabLibraryBtn = document.getElementById('home-tab-library');
+const homeTabHabitsBtn = document.getElementById('home-tab-habits');
 const libraryContentEl = document.getElementById('library-content');
+const libraryPanesTrackEl = document.getElementById('library-panes-track');
+const libraryPaneLibraryEl = document.getElementById('library-pane-library');
+const libraryPaneHabitsEl = document.getElementById('library-pane-habits');
 const libraryGoalsSectionEl = document.getElementById('library-goals-section');
 const themeToggleBtn = document.getElementById('theme-toggle-btn');
 const readerScreenEl = document.getElementById('reader-screen');
@@ -121,6 +130,7 @@ const wordStore = createWordStore({
 
 const state = {
   screen: 'library',
+  homeSection: 'wallpaper', // 'wallpaper' | 'library' | 'habits'
   mode: loadSavedReaderMode(),
   pdfDocument: null,
   docId: null,
@@ -651,20 +661,155 @@ const themeController = initThemeToggle(themeToggleBtn, {
   },
 });
 
+let lastSavedDocs = [];
+let homePaneSwipe = null;
+
+function setHomeSection(nextSection, { resetScroll = false } = {}) {
+  const canUseHabits = isAndroid && Boolean(libraryGoalsSectionEl);
+  let target = nextSection;
+  if (target === 'habits' && !canUseHabits) {
+    target = 'library';
+  }
+  if (target !== 'wallpaper' && target !== 'library' && target !== 'habits') {
+    target = 'library';
+  }
+
+  state.homeSection = target;
+
+  const isStandby = target === 'wallpaper';
+  const isHabits = target === 'habits';
+
+  // Đóng tooltip biểu đồ khi chuyển khỏi phần Thói quen đọc
+  if (!isHabits) {
+    goalsView?.hideTooltip?.();
+  }
+
+  if (libraryHeaderTitleEl) {
+    libraryHeaderTitleEl.textContent = isHabits ? 'Thói quen đọc' : 'Thư viện sách';
+  }
+  if (storageUsageEl) {
+    storageUsageEl.hidden = isHabits;
+  }
+  if (libraryAddBtn) {
+    libraryAddBtn.hidden = isHabits;
+  }
+
+  if (homeTabLibraryBtn) {
+    const active = target === 'library';
+    homeTabLibraryBtn.classList.toggle('is-active', active);
+    homeTabLibraryBtn.setAttribute('aria-selected', String(active));
+  }
+  if (homeTabHabitsBtn) {
+    const active = isHabits;
+    homeTabHabitsBtn.classList.toggle('is-active', active);
+    homeTabHabitsBtn.setAttribute('aria-selected', String(active));
+  }
+  if (libraryPanesTrackEl) {
+    libraryPanesTrackEl.classList.toggle('is-habits-active', isHabits);
+  }
+  if (libraryPaneLibraryEl) {
+    libraryPaneLibraryEl.setAttribute('aria-hidden', String(isStandby || isHabits));
+  }
+  if (libraryPaneHabitsEl && canUseHabits) {
+    libraryPaneHabitsEl.setAttribute('aria-hidden', String(isStandby || !isHabits));
+  }
+
+  if (resetScroll && target === 'library' && libraryPaneLibraryEl) {
+    libraryPaneLibraryEl.scrollTop = 0;
+  }
+  if (resetScroll && target === 'habits' && libraryPaneHabitsEl) {
+    libraryPaneHabitsEl.scrollTop = 0;
+  }
+
+  animeWallpaper?.setStandby(isStandby);
+
+  if (isHabits && state.screen === 'library' && goalsView) {
+    const latestBook = getLatestOpenedBook(lastSavedDocs);
+    void goalsView.refresh({ latestOpenedBook: latestBook });
+  }
+}
+
 animeWallpaper = createAnimeWallpaper({
   screenEl: libraryScreenEl,
   layerEl: libraryWallpaperLayerEl,
   canvasEl: libraryWallpaperCanvasEl,
   fallbackImgEl: libraryWallpaperFallbackEl,
   heroEl: libraryHeroEl,
-  scrollBtnEl: libraryHeroScrollBtn,
+  workspaceEl: libraryWorkspaceEl,
+  enterBtnEl: libraryHeroScrollBtn,
   clockTimeEl: wallpaperClockTimeEl,
   clockDateEl: wallpaperClockDateEl,
-  scrollContainerEl: libraryContentEl,
   modeToggleBtn: wallpaperModeBtn,
   modeToggleLabelEl: wallpaperModeLabelEl,
   getTheme: () => themeController.getTheme(),
+  onEnterWorkspace: () => {
+    setHomeSection('library', { resetScroll: true });
+  },
 });
+
+wallpaperHomeBtn?.addEventListener('click', () => {
+  setHomeSection('wallpaper');
+});
+
+homeTabLibraryBtn?.addEventListener('click', () => {
+  setHomeSection('library');
+});
+
+homeTabHabitsBtn?.addEventListener('click', () => {
+  setHomeSection('habits');
+});
+
+// Vuốt ngang giữa Phần 2 (Thư viện) và Phần 3 (Thói quen đọc) trên Android
+if (isAndroid && libraryContentEl) {
+  libraryContentEl.addEventListener('pointerdown', (event) => {
+    if (state.screen !== 'library' || state.homeSection === 'wallpaper') {
+      homePaneSwipe = null;
+      return;
+    }
+    if (event.button !== undefined && event.button !== 0) {
+      homePaneSwipe = null;
+      return;
+    }
+    // Bỏ qua vùng bản đồ nhiệt và điều khiển nhập liệu để không cản cuộn ngang biểu đồ
+    if (
+      event.target instanceof Element &&
+      event.target.closest('.heatmap-scroll, input, button, label, select, textarea, a')
+    ) {
+      homePaneSwipe = null;
+      return;
+    }
+    homePaneSwipe = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      triggered: false,
+    };
+  });
+
+  libraryContentEl.addEventListener('pointermove', (event) => {
+    if (!homePaneSwipe || homePaneSwipe.pointerId !== event.pointerId || homePaneSwipe.triggered) {
+      return;
+    }
+    const dx = event.clientX - homePaneSwipe.startX;
+    const dy = event.clientY - homePaneSwipe.startY;
+    if (Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.45) {
+      homePaneSwipe.triggered = true;
+      if (dx < 0 && state.homeSection === 'library') {
+        setHomeSection('habits');
+      } else if (dx > 0 && state.homeSection === 'habits') {
+        setHomeSection('library');
+      }
+    }
+  });
+
+  const clearHomePaneSwipe = (event) => {
+    if (homePaneSwipe && homePaneSwipe.pointerId === event.pointerId) {
+      homePaneSwipe = null;
+    }
+  };
+  libraryContentEl.addEventListener('pointerup', clearHomePaneSwipe);
+  libraryContentEl.addEventListener('pointercancel', clearHomePaneSwipe);
+}
 
 function showLibraryScreen() {
   state.screen = 'library';
@@ -673,6 +818,7 @@ function showLibraryScreen() {
   readerScreenEl.hidden = true;
   libraryScreenEl.hidden = false;
   animeWallpaper.setScreenActive(true);
+  setHomeSection(state.homeSection);
 }
 
 function showReaderScreen() {
@@ -693,6 +839,7 @@ function showReaderScreen() {
 async function refreshLibrary() {
   try {
     const [docs, storageEstimate] = await Promise.all([getAllDocs(), getStorageEstimate()]);
+    lastSavedDocs = docs;
     if (state.screen === 'library') {
       libraryView.render({ docs, storageEstimate });
       if (isAndroid && goalsView) {
@@ -1309,6 +1456,15 @@ window.addEventListener('resize', () => {
 // Khởi tạo tính năng Mục tiêu đọc, bảng thống kê & nhắc giờ đọc (CHỈ chạy trên Android)
 if (isAndroid && libraryGoalsSectionEl) {
   libraryGoalsSectionEl.hidden = false;
+  if (libraryPaneHabitsEl) {
+    libraryPaneHabitsEl.hidden = false;
+  }
+  if (librarySectionTabsEl) {
+    librarySectionTabsEl.hidden = false;
+  }
+  if (libraryPanesTrackEl) {
+    libraryPanesTrackEl.classList.add('has-habits-pane');
+  }
 
   readingTracker = createReadingTracker({
     isReaderActive: () => state.screen === 'reader' && Boolean(state.pdfDocument),

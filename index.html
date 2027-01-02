@@ -32,45 +32,16 @@
     <title>Trình đọc PDF</title>
   </head>
   <body>
-    <section id="library-screen" class="library-screen" aria-label="Thư viện sách">
+    <section id="library-screen" class="library-screen is-wallpaper-enabled is-wallpaper-hero" aria-label="Trang chủ">
       <div id="library-wallpaper-layer" class="library-wallpaper-layer" aria-hidden="true" hidden>
         <canvas id="library-wallpaper-canvas" class="library-wallpaper-canvas"></canvas>
         <img id="library-wallpaper-fallback" class="library-wallpaper-fallback" alt="" hidden />
         <div class="library-wallpaper-scrim"></div>
       </div>
 
-      <button
-        id="wallpaper-mode-btn"
-        class="wallpaper-mode-btn"
-        type="button"
-        aria-label="Đang dùng nền động. Chạm để chuyển sang nền tĩnh."
-        data-wallpaper-mode="animated"
-      >
-        <svg
-          class="wallpaper-mode-icon"
-          viewBox="0 0 24 24"
-          width="17"
-          height="17"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
-        >
-          <rect x="3" y="4" width="18" height="16" rx="3" />
-          <circle cx="8.5" cy="9.5" r="1.5" />
-          <path d="m21 15-4.5-4.5L6 20" />
-        </svg>
-        <span id="wallpaper-mode-label" class="wallpaper-mode-label">Nền động</span>
-      </button>
-
-      <header id="library-header" class="library-header">
-        <div class="library-header-title-group">
-          <h1 class="library-title">Thư viện sách</h1>
-          <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
-        </div>
-        <div class="library-header-actions">
+      <!-- Phần 1: Màn hình chờ (Hình nền) tách biệt hoàn toàn với vùng cuộn -->
+      <div id="library-hero" class="library-hero" aria-label="Màn hình chờ" hidden>
+        <div class="wallpaper-top-controls">
           <button
             id="theme-toggle-btn"
             class="theme-toggle-btn"
@@ -116,23 +87,42 @@
               </svg>
             </span>
           </button>
-          <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
-            Thêm sách
-          </label>
-          <input id="library-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+
+          <button
+            id="wallpaper-mode-btn"
+            class="wallpaper-mode-btn"
+            type="button"
+            aria-label="Đang dùng nền động. Chạm để chuyển sang nền tĩnh."
+            data-wallpaper-mode="animated"
+          >
+            <svg
+              class="wallpaper-mode-icon"
+              viewBox="0 0 24 24"
+              width="17"
+              height="17"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <circle cx="8.5" cy="9.5" r="1.5" />
+              <path d="m21 15-4.5-4.5L6 20" />
+            </svg>
+            <span id="wallpaper-mode-label" class="wallpaper-mode-label">Nền động</span>
+          </button>
         </div>
-      </header>
 
-      <div id="library-status-banner" class="status-banner" role="status" hidden></div>
+        <div class="library-hero-clock" aria-hidden="true">
+          <p id="wallpaper-clock-time" class="library-hero-clock-time"></p>
+          <p id="wallpaper-clock-date" class="library-hero-clock-date"></p>
+        </div>
 
-      <div id="library-content" class="library-content">
-        <div id="library-hero" class="library-hero" hidden>
-          <div class="library-hero-clock" aria-hidden="true">
-            <p id="wallpaper-clock-time" class="library-hero-clock-time"></p>
-            <p id="wallpaper-clock-date" class="library-hero-clock-date"></p>
-          </div>
+        <div class="library-hero-footer">
           <button id="library-hero-scroll-btn" class="library-hero-scroll-btn" type="button">
-            <span>Vuốt xuống để mở thư viện</span>
+            <span>Mở thư viện</span>
             <svg
               viewBox="0 0 24 24"
               width="18"
@@ -144,26 +134,117 @@
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <polyline points="6 9 12 15 18 9" />
+              <polyline points="6 15 12 9 18 15" />
             </svg>
           </button>
+          <p class="library-hero-hint" aria-hidden="true">Vuốt lên hoặc xuống để mở thư viện</p>
         </div>
+      </div>
 
-        <div class="library-sections-wrap">
-          <section id="continue-reading-section" class="continue-reading-section" hidden>
-          <h2 class="library-section-title">Tiếp tục đọc</h2>
-          <div id="continue-reading-slot"></div>
-        </section>
+      <!-- Không gian chính chứa Phần 2 (Thư viện) và Phần 3 (Thói quen đọc) -->
+      <div id="library-workspace" class="library-workspace" aria-hidden="true">
+        <header id="library-header" class="library-header">
+          <div class="library-header-left">
+            <button
+              id="wallpaper-home-btn"
+              class="wallpaper-home-btn"
+              type="button"
+              aria-label="Về màn hình chờ"
+              title="Màn hình chờ"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+            </button>
+            <div class="library-header-title-group">
+              <h1 id="library-header-title" class="library-title">Thư viện sách</h1>
+              <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
+            </div>
+          </div>
 
-        <section class="library-all-section">
-          <h2 class="library-section-title">Tất cả sách</h2>
-          <p id="library-empty" class="library-empty" hidden>
-            Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
-          </p>
-          <div id="library-grid" class="library-grid"></div>
-        </section>
+          <nav id="library-section-tabs" class="library-section-tabs" role="tablist" aria-label="Chuyển mục" hidden>
+            <button
+              id="home-tab-library"
+              class="library-section-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="library-pane-library"
+              data-home-section="library"
+            >
+              Thư viện
+            </button>
+            <button
+              id="home-tab-habits"
+              class="library-section-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="library-pane-habits"
+              data-home-section="habits"
+            >
+              Thói quen đọc
+            </button>
+          </nav>
 
-        <section id="library-goals-section" class="library-goals-section" aria-label="Mục tiêu đọc" hidden>
+          <div class="library-header-actions">
+            <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
+              Thêm sách
+            </label>
+            <input id="library-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+          </div>
+        </header>
+
+        <div id="library-status-banner" class="status-banner" role="status" hidden></div>
+
+        <div id="library-content" class="library-content">
+          <div id="library-panes-track" class="library-panes-track">
+            <!-- Phần 2: Thư viện sách -->
+            <div
+              id="library-pane-library"
+              class="library-pane"
+              role="tabpanel"
+              aria-labelledby="home-tab-library"
+              data-pane="library"
+            >
+              <div class="library-pane-inner">
+                <section id="continue-reading-section" class="continue-reading-section" hidden>
+                  <h2 class="library-section-title">Tiếp tục đọc</h2>
+                  <div id="continue-reading-slot"></div>
+                </section>
+
+                <section class="library-all-section">
+                  <h2 class="library-section-title">Tất cả sách</h2>
+                  <p id="library-empty" class="library-empty" hidden>
+                    Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
+                  </p>
+                  <div id="library-grid" class="library-grid"></div>
+                </section>
+              </div>
+            </div>
+
+            <!-- Phần 3: Theo dõi thói quen đọc (chỉ hiển thị trên Android) -->
+            <div
+              id="library-pane-habits"
+              class="library-pane"
+              role="tabpanel"
+              aria-labelledby="home-tab-habits"
+              data-pane="habits"
+              hidden
+            >
+              <div class="library-pane-inner">
+                <section id="library-goals-section" class="library-goals-section" aria-label="Mục tiêu đọc" hidden>
           <div class="goals-panel">
             <div class="goals-header-block">
               <h2 class="goals-title">Mục tiêu đọc</h2>
@@ -253,6 +334,9 @@
             </div>
           </div>
         </section>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

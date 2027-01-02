@@ -6,8 +6,9 @@ const WALLPAPER_MODE_KEY = 'pdf-reader-wallpaper-mode';
 const WALLPAPER_MODES = ['animated', 'static'];
 const MAX_PIXEL_RATIO = 2;
 const MAX_CANVAS_WIDTH = 2048;
-const SCROLL_BLUR_RANGE_RATIO = 0.72;
 const CLOCK_REFRESH_INTERVAL_MS = 15000;
+const STANDBY_SWIPE_THRESHOLD_PX = 56;
+const STANDBY_WHEEL_THRESHOLD_PX = 36;
 
 // Tỉ lệ khung ảnh đã cắt sát vùng nhân vật (2048x1197)
 const IMAGE_ASPECT = 2048 / 1197;
@@ -279,18 +280,19 @@ export function createAnimeWallpaper({
   canvasEl,
   fallbackImgEl,
   heroEl,
-  scrollBtnEl,
+  workspaceEl,
+  enterBtnEl,
   clockTimeEl,
   clockDateEl,
-  scrollContainerEl,
   modeToggleBtn,
   modeToggleLabelEl,
   getTheme,
+  onEnterWorkspace,
 }) {
   let mode = getSavedWallpaperMode();
   let isScreenActive = true;
   let isAppVisible = document.visibilityState !== 'hidden';
-  let scrollProgress = 0;
+  let isStandby = true;
   let gl = null;
   let program = null;
   let uniforms = null;
@@ -311,8 +313,10 @@ export function createAnimeWallpaper({
   let currentParallaxY = 0;
   let currentDarkMix = getTheme?.() === 'dark' ? 1 : 0;
   let clockTimerId = null;
-  let scrollRafId = null;
   let destroyed = false;
+  let standbyPointer = null;
+  let wheelAccumY = 0;
+  let wheelResetTimerId = null;
 
   const reducedMotionQuery =
     typeof window.matchMedia === 'function'
@@ -365,24 +369,23 @@ export function createAnimeWallpaper({
     }
   }
 
-  function applyScrollVisuals() {
-    if (!scrollContainerEl || !screenEl || !layerEl) {
+  // Đồng bộ trạng thái Màn hình chờ ↔ Không gian chính (tách rời hẳn, không cuộn trôi qua thư viện)
+  function applyStandbyVisuals() {
+    if (!screenEl || !layerEl) {
       return;
     }
+    const progress = isStandby ? 0 : 1;
+    layerEl.style.setProperty('--wp-progress', String(progress));
+    layerEl.style.setProperty('--wp-blur-px', isStandby ? '0px' : '16px');
+    screenEl.classList.toggle('is-wallpaper-hero', isStandby);
+    screenEl.classList.toggle('is-workspace-active', !isStandby);
 
-    const viewH = Math.max(1, scrollContainerEl.clientHeight || window.innerHeight);
-    const range = Math.max(180, viewH * SCROLL_BLUR_RANGE_RATIO);
-    const raw = Math.min(1, Math.max(0, scrollContainerEl.scrollTop / range));
-    // Làm cong mượt (ease-out nhẹ) để mờ dần tự nhiên ngay khi bắt đầu vuốt
-    scrollProgress = raw * (2 - raw);
-
-    layerEl.style.setProperty('--wp-progress', scrollProgress.toFixed(3));
-    layerEl.style.setProperty('--wp-blur-px', `${(scrollProgress * 16).toFixed(1)}px`);
     if (heroEl) {
-      heroEl.style.setProperty('--wp-hero-opacity', Math.max(0, 1 - scrollProgress * 1.45).toFixed(3));
+      heroEl.setAttribute('aria-hidden', String(!isStandby));
     }
-    // Chỉ hiện thanh "Thư viện sách / Thêm sách" khi đã vuốt xuống gần hết màn nền mở đầu
-    screenEl.classList.toggle('is-wallpaper-hero', raw < 0.78);
+    if (workspaceEl) {
+      workspaceEl.setAttribute('aria-hidden', String(isStandby));
+    }
   }
 
   function releaseGlResources() {
@@ -550,7 +553,7 @@ export function createAnimeWallpaper({
       !prefersReducedMotion() &&
       isScreenActive &&
       isAppVisible &&
-      scrollProgress < 0.96
+      isStandby
     );
   }
 
@@ -569,13 +572,6 @@ export function createAnimeWallpaper({
     }
     rafId = requestAnimationFrame(tick);
 
-    // Khi đã cuộn xuống thư viện (nền đang mờ sau lớp kính), tạm dừng animation để mượt và tiết kiệm pin
-    if (scrollProgress >= 0.96) {
-      rafId = null;
-      lastFrameTs = 0;
-      return;
-    }
-
     if (lastFrameTs > 0) {
       const dt = Math.min(0.08, (ts - lastFrameTs) / 1000);
       animTime += dt;
@@ -593,9 +589,9 @@ export function createAnimeWallpaper({
       heroEl.hidden = false;
     }
     syncModeButton();
-    applyScrollVisuals();
+    applyStandbyVisuals();
 
-    if (isScreenActive && isAppVisible) {
+    if (isScreenActive && isAppVisible && isStandby) {
       startClock();
     } else {
       stopClock();
@@ -635,35 +631,94 @@ export function createAnimeWallpaper({
     });
   }
 
-  function handleScroll() {
-    if (scrollRafId !== null) {
+  function requestEnterWorkspace() {
+    if (!isStandby || !isScreenActive) {
       return;
     }
-    scrollRafId = requestAnimationFrame(() => {
-      scrollRafId = null;
-      applyScrollVisuals();
-      if (assetsReady && gl && shouldAnimate() && rafId === null) {
-        lastFrameTs = 0;
-        rafId = requestAnimationFrame(tick);
-      }
-    });
+    onEnterWorkspace?.();
   }
 
   function handleResize() {
-    applyScrollVisuals();
+    applyStandbyVisuals();
     if (assetsReady && gl && mode === 'animated') {
       drawFrame();
     }
   }
 
   function handlePointerMove(event) {
-    if (!shouldAnimate() || scrollProgress > 0.6 || event.pointerType !== 'mouse') {
+    if (!shouldAnimate() || event.pointerType !== 'mouse') {
       return;
     }
     const w = window.innerWidth || 1;
     const h = window.innerHeight || 1;
     targetParallaxX = (event.clientX / w - 0.5) * 0.012;
     targetParallaxY = (event.clientY / h - 0.5) * 0.009;
+  }
+
+  // Cho phép vuốt dọc (lên hoặc xuống) trên Màn hình chờ để mở thẳng vào Thư viện mà không bị trôi quá đà
+  function handleStandbyPointerDown(event) {
+    if (!isStandby || !isScreenActive) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest('button, input, label, a')) {
+      standbyPointer = null;
+      return;
+    }
+    if (event.button !== undefined && event.button !== 0) {
+      standbyPointer = null;
+      return;
+    }
+    standbyPointer = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      triggered: false,
+    };
+  }
+
+  function handleStandbyPointerMove(event) {
+    if (!standbyPointer || standbyPointer.pointerId !== event.pointerId || standbyPointer.triggered) {
+      return;
+    }
+    const dx = event.clientX - standbyPointer.startX;
+    const dy = event.clientY - standbyPointer.startY;
+    if (Math.abs(dy) >= STANDBY_SWIPE_THRESHOLD_PX && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      standbyPointer.triggered = true;
+      requestEnterWorkspace();
+    }
+  }
+
+  function handleStandbyPointerUp(event) {
+    if (standbyPointer && standbyPointer.pointerId === event.pointerId) {
+      standbyPointer = null;
+    }
+  }
+
+  function handleStandbyWheel(event) {
+    if (!isStandby || !isScreenActive) {
+      return;
+    }
+    if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+      return;
+    }
+    event.preventDefault();
+    wheelAccumY += Math.abs(event.deltaY);
+    if (wheelResetTimerId !== null) {
+      clearTimeout(wheelResetTimerId);
+    }
+    wheelResetTimerId = setTimeout(() => {
+      wheelAccumY = 0;
+      wheelResetTimerId = null;
+    }, 220);
+
+    if (wheelAccumY >= STANDBY_WHEEL_THRESHOLD_PX) {
+      wheelAccumY = 0;
+      if (wheelResetTimerId !== null) {
+        clearTimeout(wheelResetTimerId);
+        wheelResetTimerId = null;
+      }
+      requestEnterWorkspace();
+    }
   }
 
   function handleContextLost(event) {
@@ -687,30 +742,25 @@ export function createAnimeWallpaper({
     syncPresentation();
   }
 
-  function handleScrollToLibrary() {
-    if (!scrollContainerEl || !heroEl) {
-      return;
-    }
-    const headerEl = document.getElementById('library-header');
-    const headerHeight = headerEl ? Math.round(headerEl.getBoundingClientRect().height) : 72;
-    const targetTop = Math.max(0, heroEl.offsetHeight - headerHeight);
-    scrollContainerEl.scrollTo({
-      top: targetTop,
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-    });
+  function handleEnterClick() {
+    requestEnterWorkspace();
   }
 
   function handleReducedMotionChange() {
     syncPresentation();
   }
 
-  scrollContainerEl?.addEventListener('scroll', handleScroll, { passive: true });
+  heroEl?.addEventListener('pointerdown', handleStandbyPointerDown);
+  heroEl?.addEventListener('pointermove', handleStandbyPointerMove);
+  heroEl?.addEventListener('pointerup', handleStandbyPointerUp);
+  heroEl?.addEventListener('pointercancel', handleStandbyPointerUp);
+  heroEl?.addEventListener('wheel', handleStandbyWheel, { passive: false });
   window.addEventListener('resize', handleResize);
   window.addEventListener('pointermove', handlePointerMove, { passive: true });
   canvasEl?.addEventListener('webglcontextlost', handleContextLost);
   canvasEl?.addEventListener('webglcontextrestored', handleContextRestored);
   modeToggleBtn?.addEventListener('click', handleModeToggle);
-  scrollBtnEl?.addEventListener('click', handleScrollToLibrary);
+  enterBtnEl?.addEventListener('click', handleEnterClick);
   if (reducedMotionQuery?.addEventListener) {
     reducedMotionQuery.addEventListener('change', handleReducedMotionChange);
   }
@@ -718,6 +768,18 @@ export function createAnimeWallpaper({
   syncPresentation();
 
   return {
+    setStandby(standby) {
+      const nextStandby = Boolean(standby);
+      if (isStandby === nextStandby) {
+        applyStandbyVisuals();
+        return;
+      }
+      isStandby = nextStandby;
+      wheelAccumY = 0;
+      standbyPointer = null;
+      syncPresentation();
+    },
+    isStandby: () => isStandby,
     setScreenActive(active) {
       isScreenActive = Boolean(active);
       if (!isScreenActive) {
@@ -747,17 +809,21 @@ export function createAnimeWallpaper({
       destroyed = true;
       stopLoop();
       stopClock();
-      if (scrollRafId !== null) {
-        cancelAnimationFrame(scrollRafId);
-        scrollRafId = null;
+      if (wheelResetTimerId !== null) {
+        clearTimeout(wheelResetTimerId);
+        wheelResetTimerId = null;
       }
-      scrollContainerEl?.removeEventListener('scroll', handleScroll);
+      heroEl?.removeEventListener('pointerdown', handleStandbyPointerDown);
+      heroEl?.removeEventListener('pointermove', handleStandbyPointerMove);
+      heroEl?.removeEventListener('pointerup', handleStandbyPointerUp);
+      heroEl?.removeEventListener('pointercancel', handleStandbyPointerUp);
+      heroEl?.removeEventListener('wheel', handleStandbyWheel);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('pointermove', handlePointerMove);
       canvasEl?.removeEventListener('webglcontextlost', handleContextLost);
       canvasEl?.removeEventListener('webglcontextrestored', handleContextRestored);
       modeToggleBtn?.removeEventListener('click', handleModeToggle);
-      scrollBtnEl?.removeEventListener('click', handleScrollToLibrary);
+      enterBtnEl?.removeEventListener('click', handleEnterClick);
       if (reducedMotionQuery?.removeEventListener) {
         reducedMotionQuery.removeEventListener('change', handleReducedMotionChange);
       }

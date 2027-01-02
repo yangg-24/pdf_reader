@@ -1202,7 +1202,14 @@ body.keyboard-open .workspace {
   display: none;
 }
 
-/* Màn hình Thư viện sách */
+/* Màn hình Thư viện & Không gian chính 3 phần */
+.library-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .library-header {
   display: flex;
   flex-wrap: wrap;
@@ -1217,10 +1224,61 @@ body.keyboard-open .workspace {
   border-bottom: 1px solid var(--border-default);
 }
 
+.library-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wallpaper-home-btn {
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface-muted);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 140ms ease;
+}
+
+.wallpaper-home-btn:hover {
+  border-color: var(--border-accent);
+  background-color: var(--bg-surface-hover);
+}
+
+.wallpaper-home-btn:active {
+  transform: scale(0.95);
+}
+
+.wallpaper-home-btn:focus-visible {
+  outline: 2px solid var(--border-accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .wallpaper-home-btn {
+    width: 48px;
+    height: 48px;
+    min-width: 48px;
+    min-height: 48px;
+  }
+}
+
 .library-header-title-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .library-title {
@@ -1228,6 +1286,9 @@ body.keyboard-open .workspace {
   font-size: 20px;
   font-weight: 700;
   color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .storage-usage {
@@ -1235,10 +1296,92 @@ body.keyboard-open .workspace {
   color: var(--text-secondary);
 }
 
+.storage-usage[hidden] {
+  display: none;
+}
+
+/* Thanh tab chuyển giữa Phần 2 (Thư viện) và Phần 3 (Thói quen đọc) */
+.library-section-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface-muted);
+}
+
+.library-section-tabs[hidden] {
+  display: none;
+}
+
+.library-section-tab {
+  min-height: 40px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 200ms ease, color 200ms ease, box-shadow 200ms ease;
+}
+
+.library-section-tab:hover {
+  color: var(--text-primary);
+}
+
+.library-section-tab.is-active {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.library-section-tab:focus-visible {
+  outline: 2px solid var(--border-accent);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .library-section-tab {
+    min-height: 44px;
+    padding: 0 20px;
+  }
+}
+
 .library-header-actions {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 96px;
+  justify-content: flex-end;
+}
+
+.library-add-btn[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .library-section-tabs {
+    order: 3;
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .library-section-tab {
+    width: 100%;
+    justify-content: center;
+    padding: 0 12px;
+  }
+
+  .library-header-actions {
+    min-width: auto;
+  }
 }
 
 /* Nút gạt chuyển chế độ Sáng/Tối dạng viên thuốc (pill switch) theo ảnh mẫu */
@@ -1323,28 +1466,81 @@ body.keyboard-open .workspace {
 .library-content {
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.library-panes-track {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  transform: translateX(0%);
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.library-panes-track.has-habits-pane {
+  width: 200%;
+}
+
+.library-panes-track.has-habits-pane.is-habits-active {
+  transform: translateX(-50%);
+}
+
+.library-pane {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px calc(16px + env(safe-area-inset-right, 0px))
-    calc(32px + env(safe-area-inset-bottom, 0px))
+  -webkit-overflow-scrolling: touch;
+}
+
+.library-panes-track.has-habits-pane .library-pane {
+  width: 50%;
+  flex: 0 0 50%;
+}
+
+.library-pane[hidden] {
+  display: none;
+}
+
+.library-pane-inner {
+  min-height: 100%;
+  padding: 20px calc(16px + env(safe-area-inset-right, 0px))
+    calc(48px + env(safe-area-inset-bottom, 0px))
     calc(16px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
 
-.library-sections-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-/* Nút chỉnh chế độ hình nền nổi ở góc trên phải (chỉ giữ Nền động / Nền tĩnh) */
-.wallpaper-mode-btn {
-  position: fixed;
+/* Cụm nút điều khiển nổi góc trên phải CHỈ ở Màn hình chờ (gồm Sáng/Tối và Nền động/tĩnh) */
+.wallpaper-top-controls {
+  position: absolute;
   top: calc(16px + env(safe-area-inset-top, 0px));
   right: calc(16px + env(safe-area-inset-right, 0px));
-  z-index: 26;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.wallpaper-top-controls .theme-toggle-btn {
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+[data-theme="dark"] .wallpaper-top-controls .theme-toggle-btn {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.wallpaper-mode-btn {
   min-height: 44px;
   padding: 0 16px;
   border-radius: 999px;
@@ -1363,21 +1559,12 @@ body.keyboard-open .workspace {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  opacity: 0;
-  transform: translateY(-14px) scale(0.96);
-  pointer-events: none;
-  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+  transition: background-color 200ms ease, border-color 200ms ease,
+    box-shadow 200ms ease, opacity 200ms ease, transform 160ms ease;
 }
 
 [data-theme="dark"] .wallpaper-mode-btn {
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-}
-
-.library-screen.is-wallpaper-enabled.is-wallpaper-hero .wallpaper-mode-btn {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  pointer-events: auto;
 }
 
 .wallpaper-mode-btn:hover {
@@ -1393,7 +1580,7 @@ body.keyboard-open .workspace {
   outline-offset: 2px;
 }
 
-.library-screen.is-wallpaper-enabled.is-wallpaper-hero .wallpaper-mode-btn[data-wallpaper-mode="static"] {
+.wallpaper-mode-btn[data-wallpaper-mode="static"] {
   opacity: 0.92;
 }
 
@@ -1409,10 +1596,11 @@ body.keyboard-open .workspace {
   }
 }
 
-/* --- Nền động anime toàn màn hình + hiệu ứng mờ dần khi vuốt xuống thư viện --- */
+/* --- Nền động anime toàn màn hình + hiệu ứng chuyển trạng thái Màn hình chờ ↔ Không gian chính --- */
 .library-screen.is-wallpaper-enabled {
   position: relative;
   background: transparent;
+  overflow: hidden;
 }
 
 .library-wallpaper-layer {
@@ -1435,6 +1623,7 @@ body.keyboard-open .workspace {
   filter: blur(var(--wp-blur-px, 0px));
   transform: scale(calc(1 + var(--wp-progress, 0) * 0.035));
   transform-origin: center bottom;
+  transition: filter 320ms ease, transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: filter, transform;
 }
 
@@ -1455,6 +1644,7 @@ body.keyboard-open .workspace {
   filter: blur(var(--wp-blur-px, 0px)) drop-shadow(-8px -6px 0 rgba(46, 72, 112, 0.2));
   transform: scale(calc(1 + var(--wp-progress, 0) * 0.035));
   transform-origin: bottom right;
+  transition: filter 320ms ease, transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: filter, transform;
 }
 
@@ -1483,57 +1673,48 @@ body.keyboard-open .workspace {
   pointer-events: none;
   background: var(--wp-scrim-gradient);
   opacity: var(--wp-progress, 0);
+  transition: opacity 320ms ease;
+}
+
+/* Không gian chính (Phần 2 & Phần 3) nằm riêng, chỉ hiện khi rời Màn hình chờ */
+.library-screen.is-wallpaper-enabled .library-workspace {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  transform: translateY(28px);
+  pointer-events: none;
+  transition: opacity 280ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.library-screen.is-wallpaper-enabled.is-workspace-active .library-workspace {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .library-screen.is-wallpaper-enabled .library-header {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 20;
+  flex-shrink: 0;
   background-color: var(--wp-header-bg);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom-color: var(--border-subtle);
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-  transition: opacity 240ms ease, transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 240ms ease, border-color 240ms ease;
-}
-
-/* Chưa vuốt xuống hết màn mở đầu: ẩn hoàn toàn "Thư viện sách" và "Thêm sách" */
-.library-screen.is-wallpaper-enabled.is-wallpaper-hero .library-header {
-  opacity: 0;
-  transform: translateY(-105%);
-  pointer-events: none;
-  border-bottom-color: transparent;
 }
 
 .library-screen.is-wallpaper-enabled #library-status-banner {
-  position: fixed;
-  top: calc(74px + env(safe-area-inset-top, 0px));
-  left: calc(16px + env(safe-area-inset-left, 0px));
-  right: calc(16px + env(safe-area-inset-right, 0px));
-  z-index: 25;
+  flex-shrink: 0;
+  margin: 10px calc(16px + env(safe-area-inset-right, 0px)) 0
+    calc(16px + env(safe-area-inset-left, 0px));
   border-radius: 10px;
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .library-screen.is-wallpaper-enabled .library-content {
   position: relative;
   z-index: 1;
-  padding: 0;
-  gap: 0;
   background: transparent;
-}
-
-.library-screen.is-wallpaper-enabled .library-sections-wrap {
-  min-height: calc(100vh - 64px);
-  min-height: calc(100dvh - 64px);
-  padding: 24px calc(16px + env(safe-area-inset-right, 0px))
-    calc(48px + env(safe-area-inset-bottom, 0px))
-    calc(16px + env(safe-area-inset-left, 0px));
 }
 
 /* Các thẻ nền bán trong suốt để vẫn thấy nền mờ phía sau mà chữ & bìa sách luôn sắc nét */
@@ -1550,14 +1731,11 @@ body.keyboard-open .workspace {
   background-color: var(--wp-card-muted-bg);
 }
 
-/* Khung hero mở đầu: chỉ hiển thị nền động, đồng hồ tối giản & nút cuộn xuống */
+/* Phần 1: Màn hình chờ (cố định toàn màn hình, không cuộn trôi qua thư viện) */
 .library-hero {
-  position: relative;
-  width: 100%;
-  min-height: 100vh;
-  min-height: 100dvh;
-  min-height: var(--visual-viewport-height, 100dvh);
-  flex-shrink: 0;
+  position: fixed;
+  inset: 0;
+  z-index: 15;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1566,8 +1744,17 @@ body.keyboard-open .workspace {
     calc(28px + env(safe-area-inset-right, 0px))
     calc(28px + env(safe-area-inset-bottom, 0px))
     calc(28px + env(safe-area-inset-left, 0px));
-  opacity: var(--wp-hero-opacity, 1);
+  touch-action: none;
+  opacity: 0;
+  transform: translateY(-28px);
   pointer-events: none;
+  transition: opacity 280ms ease, transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.library-screen.is-wallpaper-enabled.is-wallpaper-hero .library-hero {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
 }
 
 .library-hero-clock {
@@ -1598,6 +1785,22 @@ body.keyboard-open .workspace {
   color: var(--wp-clock-sub-color);
 }
 
+.library-hero-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-hero-hint {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--wp-clock-sub-color);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 @media (min-aspect-ratio: 11/10) {
   .library-hero {
     align-items: flex-start;
@@ -1610,7 +1813,7 @@ body.keyboard-open .workspace {
     margin-left: clamp(8px, 4vw, 64px);
   }
 
-  .library-hero-scroll-btn {
+  .library-hero-footer {
     align-self: center;
   }
 }
@@ -1618,19 +1821,19 @@ body.keyboard-open .workspace {
 .library-hero-scroll-btn {
   pointer-events: auto;
   min-height: 44px;
-  padding: 10px 18px;
+  padding: 10px 22px;
   border-radius: 999px;
   border: 1px solid var(--wp-scroll-pill-border);
   background-color: var(--wp-scroll-pill-bg);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--wp-scroll-pill-text);
   font-size: 14px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -1638,6 +1841,10 @@ body.keyboard-open .workspace {
 
 .library-hero-scroll-btn:hover {
   filter: brightness(1.04);
+}
+
+.library-hero-scroll-btn:active {
+  transform: scale(0.97);
 }
 
 .library-hero-scroll-btn svg {
@@ -1650,11 +1857,20 @@ body.keyboard-open .workspace {
     transform: translateY(0);
   }
   50% {
-    transform: translateY(4px);
+    transform: translateY(-4px);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .library-wallpaper-canvas,
+  .library-wallpaper-fallback,
+  .library-wallpaper-scrim,
+  .library-hero,
+  .library-workspace,
+  .library-panes-track {
+    transition: none;
+  }
+
   .library-hero-scroll-btn svg {
     animation: none;
   }
