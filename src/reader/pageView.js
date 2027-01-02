@@ -1,4 +1,4 @@
-import { AbortException, RenderingCancelledException } from 'pdfjs-dist';
+import { AbortException, RenderingCancelledException } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createPdfPageRenderer } from '../pdf/pdfPageRenderer.js';
 import { createHighlightLayer } from '../word/highlights.js';
 

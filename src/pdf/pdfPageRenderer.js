@@ -1,4 +1,4 @@
-import { AbortException, RenderingCancelledException, TextLayer } from 'pdfjs-dist';
+import { AbortException, RenderingCancelledException, TextLayer } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 // Một listener chọn chữ dùng chung cho mọi text layer (giống TextLayerBuilder của pdf.js)
 const selectionLayers = new Map(); // textLayerContainer -> endOfContent

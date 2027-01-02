@@ -1,4 +1,4 @@
-import { normalizeUnicode } from 'pdfjs-dist';
+import { normalizeUnicode } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
 const MAX_SELECTION_LENGTH = 100;
 const MIN_RECT_SIZE = 0.5;

@@ -1,5 +1,5 @@
 import { PageFlip } from 'page-flip';
-import { PixelsPerInch } from 'pdfjs-dist';
+import { PixelsPerInch } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { computePageViewport } from '../pdf/pdfPageRenderer.js';
 import { createPageView } from './pageView.js';
 

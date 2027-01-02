@@ -23,7 +23,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - Kiểm tra `.gitignore` để không commit nhầm `3496774162_VSTHEMES-ORG/`.
 - Xong khi: `npm ci && npm run build` qua.
 
-## [ ] 2. PDF.js bản legacy
+## [x] 2. PDF.js bản legacy
 - Mọi chỗ import dùng `pdfjs-dist/legacy/build/pdf.mjs`, worker dùng
   `pdfjs-dist/legacy/build/pdf.worker.min.mjs`, CSS dùng `pdfjs-dist/legacy/web/pdf_viewer.css`.
 - Xong khi: build qua, mở được PDF, bôi đen được chữ.

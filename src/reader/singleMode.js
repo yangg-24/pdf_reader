@@ -1,4 +1,4 @@
-import { PixelsPerInch } from 'pdfjs-dist';
+import { PixelsPerInch } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createPageView } from './pageView.js';
 
 const TAP_MAX_DURATION_MS = 280;

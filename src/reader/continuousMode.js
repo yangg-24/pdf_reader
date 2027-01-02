@@ -1,4 +1,4 @@
-import { PixelsPerInch } from 'pdfjs-dist';
+import { PixelsPerInch } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { computePageViewport } from '../pdf/pdfPageRenderer.js';
 import { getSelectedPageNumbers } from '../word/selection.js';
 import { createPageView } from './pageView.js';
