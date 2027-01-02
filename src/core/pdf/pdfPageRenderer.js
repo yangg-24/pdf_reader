@@ -164,6 +164,15 @@ function unregisterSelectionLayer(textLayerContainer) {
   }
 }
 
+// Gỡ toàn bộ listener chọn chữ cấp module khi hủy hết trình đọc
+export function disposeAllSelectionLayers() {
+  selectionLayers.clear();
+  if (selectionListenerAC) {
+    selectionListenerAC.abort();
+    selectionListenerAC = null;
+  }
+}
+
 // Ghép văn bản của một trang từ TextContent, giữ dấu xuống dòng (hasEOL) để tách câu gần đúng
 function buildPageText(textContent) {
   let result = '';

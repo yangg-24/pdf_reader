@@ -1,5 +1,3 @@
-import { getPlatform } from '../platform/index.js';
-
 const BACKUP_APP_NAME = 'pdf-reader';
 const BACKUP_SCHEMA_VERSION = 1;
 const MAX_BACKUP_FILE_SIZE = 20 * 1024 * 1024; // 20 MB
@@ -156,7 +154,10 @@ function validateAndPickImportedWord(raw, index) {
 
 // Tạo và xuất file JSON sao lưu toàn bộ từ của mọi PDF
 export async function exportBackupToJson(rawWords, { saveFile } = {}) {
-  const writer = saveFile ?? getPlatform().saveFile;
+  if (typeof saveFile !== 'function') {
+    throw new Error('Thiếu hàm saveFile để xuất file sao lưu.');
+  }
+  const writer = saveFile;
   const words = (Array.isArray(rawWords) ? rawWords : [])
     .map(sanitizeWordForExport)
     .filter(Boolean)

@@ -1,5 +1,3 @@
-import { getPlatform } from '../platform/index.js';
-
 const SHEET_NAME = 'Từ vựng';
 const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
@@ -82,7 +80,10 @@ async function loadWorkbookConstructor() {
 
 // Xuất danh sách từ của PDF đang mở ra file .xlsx
 export async function exportWordsToExcel({ entries, docName, saveFile }) {
-  const writer = saveFile ?? getPlatform().saveFile;
+  if (typeof saveFile !== 'function') {
+    throw new Error('Thiếu hàm saveFile để xuất file Excel.');
+  }
+  const writer = saveFile;
   const Workbook = await loadWorkbookConstructor();
 
   const sortedEntries = [...entries].sort((a, b) => {

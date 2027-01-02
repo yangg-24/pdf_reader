@@ -192,8 +192,17 @@ export function createPinchZoomController({
   viewerContainerEl.addEventListener('touchend', handleTouchEnd, { passive: true });
   viewerContainerEl.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
+  function destroy() {
+    cancelPinch();
+    viewerContainerEl.removeEventListener('touchstart', handleTouchStart);
+    viewerContainerEl.removeEventListener('touchmove', handleTouchMove);
+    viewerContainerEl.removeEventListener('touchend', handleTouchEnd);
+    viewerContainerEl.removeEventListener('touchcancel', handleTouchCancel);
+  }
+
   return {
     cancelPinch,
     isPinching: () => isPinching,
+    destroy,
   };
 }

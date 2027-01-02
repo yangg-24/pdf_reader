@@ -348,7 +348,7 @@ export function createSelectionController({
   addBarEl.addEventListener('mousedown', handlePressStart);
   addBarEl.addEventListener('pointercancel', clearPressGuard);
 
-  addButtonEl.addEventListener('click', () => {
+  function handleAddButtonClick() {
     clearPressGuard();
 
     let payload = savedSelection;
@@ -376,7 +376,9 @@ export function createSelectionController({
     }
 
     onAddWord?.(payload);
-  });
+  }
+
+  addButtonEl.addEventListener('click', handleAddButtonClick);
 
   document.addEventListener('selectionchange', handleSelectionChange);
 
@@ -389,13 +391,27 @@ export function createSelectionController({
 
   viewerContainerEl.addEventListener('scroll', handleViewportChange, { passive: true });
   window.addEventListener('scroll', handleViewportChange, { passive: true });
-  window.addEventListener('resize', () => {
-    if (!isCoarsePointer()) {
-      hideButton();
+  window.addEventListener('resize', handleViewportChange);
+
+  function destroy() {
+    clearPressGuard();
+    if (settleTimerId !== null) {
+      clearTimeout(settleTimerId);
+      settleTimerId = null;
     }
-  });
+    hideButton();
+    addBarEl.removeEventListener('pointerdown', handlePressStart);
+    addBarEl.removeEventListener('mousedown', handlePressStart);
+    addBarEl.removeEventListener('pointercancel', clearPressGuard);
+    addButtonEl.removeEventListener('click', handleAddButtonClick);
+    document.removeEventListener('selectionchange', handleSelectionChange);
+    viewerContainerEl.removeEventListener('scroll', handleViewportChange);
+    window.removeEventListener('scroll', handleViewportChange);
+    window.removeEventListener('resize', handleViewportChange);
+  }
 
   return {
     hideButton,
+    destroy,
   };
 }

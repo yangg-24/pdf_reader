@@ -34,9 +34,9 @@ async function computeSha256Hex(arrayBuffer) {
   return Array.from(hashBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function resolvePublicAssetDirUrl(folderName) {
-  const normalizedBase = import.meta.env.BASE_URL || '/';
-  const basePath = `${normalizedBase.endsWith('/') ? normalizedBase : `${normalizedBase}/`}${folderName}/`;
+function resolvePublicAssetDirUrl(folderName, assetBaseUrl) {
+  const rawBase = assetBaseUrl || (typeof import.meta !== 'undefined' ? import.meta.env?.BASE_URL : '') || '/';
+  const basePath = `${rawBase.endsWith('/') ? rawBase : `${rawBase}/`}${folderName}/`;
   if (typeof window !== 'undefined' && window.location?.href) {
     return new URL(basePath, window.location.href).href;
   }
@@ -44,12 +44,12 @@ function resolvePublicAssetDirUrl(folderName) {
 }
 
 // Tạo tùy chọn mở PDF bằng bản sao dữ liệu và cấu hình cmaps/fonts offline nội bộ
-function createPdfDocumentOptions(arrayBuffer) {
+function createPdfDocumentOptions(arrayBuffer, assetBaseUrl) {
   return {
     data: arrayBuffer.slice(0),
-    cMapUrl: resolvePublicAssetDirUrl('cmaps'),
+    cMapUrl: resolvePublicAssetDirUrl('cmaps', assetBaseUrl),
     cMapPacked: true,
-    standardFontDataUrl: resolvePublicAssetDirUrl('standard_fonts'),
+    standardFontDataUrl: resolvePublicAssetDirUrl('standard_fonts', assetBaseUrl),
   };
 }
 
@@ -151,12 +151,12 @@ async function readAndValidatePdfBuffer(blobOrFile) {
 }
 
 // Chuẩn bị dữ liệu sách trước khi mở transaction IndexedDB: tính SHA-256, đếm trang và vẽ ảnh bìa
-export async function preparePdfForLibrary(file) {
+export async function preparePdfForLibrary(file, { assetBaseUrl } = {}) {
   const arrayBuffer = await readAndValidatePdfBuffer(file);
   const docId = await computeSha256Hex(arrayBuffer);
 
   // Dùng bản sao ArrayBuffer để File/Blob gốc giữ nguyên dữ liệu khi lưu vào bookFiles
-  const loadingTask = pdfjsLib.getDocument(createPdfDocumentOptions(arrayBuffer));
+  const loadingTask = pdfjsLib.getDocument(createPdfDocumentOptions(arrayBuffer, assetBaseUrl));
   let pdfDocument = null;
 
   try {
@@ -200,7 +200,7 @@ export async function preparePdfForLibrary(file) {
 }
 
 // Mở tài liệu PDF từ Blob đã lưu trong IndexedDB (dùng bản sao buffer để giữ nguyên Blob gốc)
-export async function loadPdfFromBlob(blob, { isStale } = {}) {
+export async function loadPdfFromBlob(blob, { isStale, assetBaseUrl } = {}) {
   const arrayBuffer = await readAndValidatePdfBuffer(blob);
   if (isStale?.()) {
     return null;
@@ -216,7 +216,7 @@ export async function loadPdfFromBlob(blob, { isStale } = {}) {
     return null;
   }
 
-  const loadingTask = pdfjsLib.getDocument(createPdfDocumentOptions(arrayBuffer));
+  const loadingTask = pdfjsLib.getDocument(createPdfDocumentOptions(arrayBuffer, assetBaseUrl));
   activeLoadingTask = loadingTask;
 
   try {
@@ -241,6 +241,6 @@ export async function loadPdfFromBlob(blob, { isStale } = {}) {
 }
 
 // Đọc File từ máy bằng ArrayBuffer, tính docId và mở tài liệu PDF bằng PDF.js
-export async function loadPdfFromFile(file, { isStale } = {}) {
-  return loadPdfFromBlob(file, { isStale });
+export async function loadPdfFromFile(file, { isStale, assetBaseUrl } = {}) {
+  return loadPdfFromBlob(file, { isStale, assetBaseUrl });
 }

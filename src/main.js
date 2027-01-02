@@ -1,13 +1,13 @@
 import 'pdfjs-dist/legacy/web/pdf_viewer.css';
 import './style.css';
-import { initPdfWorker } from './pdf/pdfWorker.js';
-import { cancelActivePdfLoad, loadPdfFromBlob } from './pdf/pdfLoader.js';
-import { createPinchZoomController } from './pdf/pinchZoom.js';
-import { createSingleMode } from './reader/singleMode.js';
-import { createContinuousMode } from './reader/continuousMode.js';
-import { createSpreadMode } from './reader/spreadMode.js';
-import { createModeMenu, loadSavedReaderMode, saveReaderMode } from './reader/modeMenu.js';
-import { createWordStore } from './word/store.js';
+import { initPdfWorker } from './core/pdf/pdfWorker.js';
+import { cancelActivePdfLoad, loadPdfFromBlob } from './core/pdf/pdfLoader.js';
+import { createPinchZoomController } from './core/pdf/pinchZoom.js';
+import { createSingleMode } from './core/reader/singleMode.js';
+import { createContinuousMode } from './core/reader/continuousMode.js';
+import { createSpreadMode } from './core/reader/spreadMode.js';
+import { createModeMenu } from './core/reader/modeMenu.js';
+import { createWordStore } from './core/word/store.js';
 import {
   addWordsIfMissing,
   deleteBook,
@@ -25,11 +25,11 @@ import {
   exportBackupToJson,
   parseAndValidateBackupFile,
   planBackupMerge,
-} from './word/backup.js';
-import { exportWordsToExcel } from './word/exportExcel.js';
+} from './core/word/backup.js';
+import { exportWordsToExcel } from './core/word/exportExcel.js';
 import { loadPlatform } from './platform/index.js';
-import { createSelectionController } from './word/selection.js';
-import { createWordList } from './word/wordList.js';
+import { createSelectionController } from './core/word/selection.js';
+import { createWordList } from './core/word/wordList.js';
 import { formatImportSummary, importPdfFiles } from './library/importBooks.js';
 import { createLibraryView, getLatestOpenedBook } from './library/libraryView.js';
 import { createGoalsView } from './goals/goalsView.js';
@@ -48,6 +48,22 @@ const MAX_ZOOM = 3.0;
 const ZOOM_STEP = 0.25;
 const DEFAULT_ZOOM = 1.0;
 const SAVE_PROGRESS_DEBOUNCE_MS = 400;
+
+const MODE_STORAGE_KEY = 'pdf-reader-mode';
+const VALID_MODES = new Set(['single', 'spread', 'continuous']);
+function loadSavedReaderMode() {
+  try {
+    const raw = window.localStorage?.getItem(MODE_STORAGE_KEY);
+    if (raw && VALID_MODES.has(raw)) return raw;
+  } catch {}
+  return 'single';
+}
+function saveReaderMode(mode) {
+  if (!VALID_MODES.has(mode)) return;
+  try {
+    window.localStorage?.setItem(MODE_STORAGE_KEY, mode);
+  } catch {}
+}
 
 const platform = await loadPlatform();
 const isAndroid = platform.isAndroid;

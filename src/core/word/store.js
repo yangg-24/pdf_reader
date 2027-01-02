@@ -1,4 +1,8 @@
-import { deleteWord, getWordsByDoc, putWord } from '../core/storage/wordDb.js';
+import {
+  deleteWord as defaultDeleteWord,
+  getWordsByDoc as defaultGetWordsByDoc,
+  putWord as defaultPutWord,
+} from '../storage/wordDb.js';
 
 const RECT_TOLERANCE = 1.5;
 const STORAGE_WARNING_MESSAGE = 'Không lưu được, dữ liệu sẽ mất khi đóng trang';
@@ -56,7 +60,10 @@ function areRectsEqual(rectsA, rectsB) {
 }
 
 // Quản lý bản sao danh sách từ trong RAM cho PDF đang mở và đồng bộ xuống IndexedDB
-export function createWordStore({ onPersistenceError } = {}) {
+export function createWordStore({ onPersistenceError, storage } = {}) {
+  const getWordsByDoc = storage?.getWordsByDoc ?? defaultGetWordsByDoc;
+  const putWord = storage?.putWord ?? defaultPutWord;
+  const deleteWord = storage?.deleteWord ?? defaultDeleteWord;
   const entries = [];
   let hasReportedDbError = false;
 

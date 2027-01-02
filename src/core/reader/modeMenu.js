@@ -1,4 +1,3 @@
-const MODE_STORAGE_KEY = 'pdf-reader-mode';
 const VALID_MODES = new Set(['single', 'spread', 'continuous']);
 
 // SVG inline (không dùng tài nguyên ngoài) cho nút menu và 3 dòng chọn chế độ
@@ -52,29 +51,6 @@ const MODE_OPTIONS = [
   { id: 'spread', label: '2 trang' },
   { id: 'continuous', label: 'Liền mạch' },
 ];
-
-export function loadSavedReaderMode() {
-  try {
-    const raw = window.localStorage?.getItem(MODE_STORAGE_KEY);
-    if (raw && VALID_MODES.has(raw)) {
-      return raw;
-    }
-  } catch {
-    // Bỏ qua lỗi khi WebView/trình duyệt chặn localStorage
-  }
-  return 'single';
-}
-
-export function saveReaderMode(mode) {
-  if (!VALID_MODES.has(mode)) {
-    return;
-  }
-  try {
-    window.localStorage?.setItem(MODE_STORAGE_KEY, mode);
-  } catch {
-    // Bỏ qua lỗi khi không ghi được localStorage
-  }
-}
 
 // Tạo menu chọn chế độ đọc kiểu Apple Books và nhãn số trang ở đáy màn hình đọc
 export function createModeMenu({
