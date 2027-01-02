@@ -388,45 +388,11 @@ export function createSpreadMode({
   const swipeStartDistancePx = isAndroid ? SWIPE_START_DISTANCE_ANDROID_PX : SWIPE_START_DISTANCE_PX;
   const cacheSpreadRadius = isAndroid ? 2 : 1;
 
-  // Lưu thống kê đo nhanh qua Chrome DevTools Console (window.__spreadFlipPerf)
-  const perfStats = isAndroid
-    ? (window.__spreadFlipPerf = window.__spreadFlipPerf || {
-        flips: 0,
-        lastDragStartMs: 0,
-        lastRealRenderMs: 0,
-        lastUpdateHtmlMs: 0,
-        maxFrameGapMs: 0,
-        swallowedPointers: 0,
-        instantDrags: 0,
-      })
-    : null;
-  let lastPerfRafId = null;
-
   function clearSettleRemountTimer() {
     if (settleRemountTimerId !== null) {
       clearTimeout(settleRemountTimerId);
       settleRemountTimerId = null;
     }
-  }
-
-  function startFrameGapProbe() {
-    if (!perfStats || lastPerfRafId !== null) {
-      return;
-    }
-    let lastTs = performance.now();
-    const tick = (now) => {
-      const gap = now - lastTs;
-      lastTs = now;
-      if (gap > perfStats.maxFrameGapMs) {
-        perfStats.maxFrameGapMs = Math.round(gap * 10) / 10;
-      }
-      if (isAnimating && !isDestroyed) {
-        lastPerfRafId = requestAnimationFrame(tick);
-      } else {
-        lastPerfRafId = null;
-      }
-    };
-    lastPerfRafId = requestAnimationFrame(tick);
   }
 
   function updateMountedSlotImage(pageNum) {
@@ -954,16 +920,12 @@ export function createSpreadMode({
       return;
     }
 
-    const t0 = perfStats ? performance.now() : 0;
     currentWindowSlots = slots;
     mountedSlotIndex = activeIndex;
     mountedScaleKey = currentScaleKey;
     mountedSlotImgs.clear();
     const elements = slots.map((p) => createFlipSlotElement(p));
     ensureFlipInstance(activePool, flipW, flipH, elements, activeIndex, flipDurationMs);
-    if (perfStats) {
-      perfStats.lastUpdateHtmlMs = Math.round((performance.now() - t0) * 10) / 10;
-    }
   }
 
   function finishAnimationQuietly() {
@@ -1276,7 +1238,6 @@ export function createSpreadMode({
 
     updateFlipOverlayVisibility(true);
     isRealRendering = true;
-    const renderStart = perfStats ? performance.now() : 0;
     let renderedOk = false;
     try {
       renderedOk = await renderVisiblePages({
@@ -1284,9 +1245,6 @@ export function createSpreadMode({
         isFromFlip: true,
         resetScroll: isAndroid && zoom > 1.01,
       });
-      if (perfStats) {
-        perfStats.lastRealRenderMs = Math.round((performance.now() - renderStart) * 10) / 10;
-      }
       // Chờ 1 frame composite trên Android trước khi gỡ lớp ảnh che để tránh chớp trắng
       if (isAndroid && renderedOk && myToken === flipToken && !isAnimating) {
         await new Promise((resolve) => requestAnimationFrame(() => resolve()));
@@ -1448,9 +1406,6 @@ export function createSpreadMode({
     const goingForward = targetAnchor > fromAnchor;
 
     clearSettleRemountTimer();
-    if (perfStats) {
-      perfStats.flips += 1;
-    }
 
     const flipW = getFlipSlotWidth();
     const flipH = getFlipSlotHeight();
@@ -1463,7 +1418,6 @@ export function createSpreadMode({
       syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
-      startFrameGapProbe();
       if (goingForward) {
         activePool.instance.flipNext(corner);
       } else {
@@ -1482,7 +1436,6 @@ export function createSpreadMode({
       syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
-      startFrameGapProbe();
       void ensurePagesReady(requiredPages, myToken);
       if (goingForward) {
         activePool.instance.flipNext(corner);
@@ -1514,7 +1467,6 @@ export function createSpreadMode({
       syncFlipStageScale();
       updateFlipOverlayVisibility(true);
       isAnimating = true;
-      startFrameGapProbe();
       if (goingForward) {
         activePool.instance.flipNext(corner);
       } else {
@@ -1592,7 +1544,6 @@ export function createSpreadMode({
   }
 
   function beginDrag(activeGesture, clientX, clientY) {
-    const dragT0 = perfStats ? performance.now() : 0;
     clearSettleRemountTimer();
     const { slots, activeIndex } = computeWindow(activeGesture.fromAnchor);
     if (slots.length < 2) {
@@ -1613,14 +1564,9 @@ export function createSpreadMode({
     animTargetAnchorPage = null;
     pendingRealAnchorPage = null;
     visualAnchorPage = activeGesture.fromAnchor;
-    startFrameGapProbe();
 
     activePool.instance.startUserTouch(toBookPoint(activeGesture.startX, activeGesture.startY, activeGesture.dir));
     activePool.instance.userMove(toBookPoint(clientX, clientY), true);
-    if (perfStats) {
-      perfStats.lastDragStartMs = Math.round((performance.now() - dragT0) * 10) / 10;
-      perfStats.instantDrags += 1;
-    }
     return true;
   }
 
@@ -1966,10 +1912,6 @@ export function createSpreadMode({
     renderSeq += 1;
     flipToken += 1;
     clearSettleRemountTimer();
-    if (lastPerfRafId !== null) {
-      cancelAnimationFrame(lastPerfRafId);
-      lastPerfRafId = null;
-    }
     cancelGesture();
     detachGestureListeners();
     activePointerIds.clear();
