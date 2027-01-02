@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "build:android": "vite build && cap sync android",
+    "build:mac": "tauri build",
+    "build:lib": "vite build --config vite.lib.config.js && node scripts/sync-core-dist.mjs",
+    "copy:pdfjs-assets": "node scripts/copy-pdfjs-assets.mjs public",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -14,13 +17,18 @@
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.2.0",
     "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/local-notifications": "9.0.1",
     "@capacitor/share": "^9.0.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "exceljs": "^4.4.0",
     "page-flip": "2.0.7",
-    "pdfjs-dist": "latest"
+    "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0",
-    "vite": "latest"
+    "@tauri-apps/cli": "^2.13.1",
+    "vite": "8.4.2"
   }
 }

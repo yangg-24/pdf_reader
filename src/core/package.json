@@ -1,0 +1,29 @@
+{
+  "name": "@yangg/pdf-reader-core",
+  "version": "0.1.0",
+  "description": "Lõi trình đọc PDF (3 chế độ đọc, lật trang, đánh dấu từ, xuất Excel) không phụ thuộc framework hay Capacitor/Tauri",
+  "type": "module",
+  "main": "./dist-lib/index.js",
+  "module": "./dist-lib/index.js",
+  "style": "./dist-lib/reader.css",
+  "exports": {
+    ".": {
+      "import": "./dist-lib/index.js",
+      "default": "./dist-lib/index.js"
+    },
+    "./reader.css": "./dist-lib/reader.css",
+    "./copy-assets": "./copy-pdfjs-assets.mjs"
+  },
+  "bin": {
+    "pdfr-copy-assets": "./copy-pdfjs-assets.mjs"
+  },
+  "files": [
+    "dist-lib",
+    "copy-pdfjs-assets.mjs"
+  ],
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "page-flip": "2.0.7",
+    "pdfjs-dist": "6.5.438"
+  }
+}

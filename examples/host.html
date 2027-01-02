@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ví dụ nhúng PDF Reader Core</title>
+    <style>
+      /* CSS riêng của trang chủ để kiểm tra lõi không rò rỉ style */
+      body {
+        margin: 0;
+        font-family: Georgia, serif;
+        background: #fef2f2;
+        color: #7f1d1d;
+      }
+      .host-header {
+        padding: 12px 16px;
+        background: #991b1b;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .host-header button {
+        padding: 6px 12px;
+        border: 1px solid #fecaca;
+        background: #ffffff;
+        color: #991b1b;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .host-reader-slot {
+        margin: 16px;
+        height: 75vh;
+        border: 3px dashed #b91c1c;
+        border-radius: 10px;
+        overflow: hidden;
+        background: #fff;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="host-header">
+      <strong>Trang host có CSS riêng (Georgia, đỏ đậm)</strong>
+      <div>
+        <input id="host-file" type="file" accept="application/pdf" />
+        <button id="host-remount" type="button">Gắn / Gỡ 3 lần</button>
+        <span id="host-status">Chưa gắn</span>
+      </div>
+    </header>
+    <div id="host-reader-slot" class="host-reader-slot"></div>
+
+    <script type="module">
+      import { createPdfReader } from '../src/core/index.js';
+
+      const slot = document.getElementById('host-reader-slot');
+      const status = document.getElementById('host-status');
+      const fileInput = document.getElementById('host-file');
+      const remountBtn = document.getElementById('host-remount');
+
+      let reader = null;
+      let lastFile = null;
+
+      function createInstance() {
+        return createPdfReader(slot, {
+          assetBaseUrl: '/',
+          platform: {
+            saveFile: async (blob, fileName) => {
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = fileName;
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              return true;
+            },
+          },
+          onPageChange: ({ page, totalPages }) => {
+            status.textContent = `Trang ${page}/${totalPages}`;
+          },
+          onError: (err) => {
+            status.textContent = `Lỗi: ${err.message}`;
+          },
+        });
+      }
+
+      async function mountOnce(label) {
+        if (reader) {
+          await reader.destroy();
+          reader = null;
+        }
+        reader = createInstance();
+        status.textContent = label;
+        if (lastFile) {
+          await reader.open(lastFile, { docName: lastFile.name });
+        }
+      }
+
+      fileInput.addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        lastFile = file;
+        await mountOnce(`Đã mở ${file.name}`);
+      });
+
+      remountBtn.addEventListener('click', async () => {
+        for (let i = 1; i <= 3; i += 1) {
+          await mountOnce(`Chu kỳ gắn/gỡ ${i}/3`);
+          await new Promise((r) => setTimeout(r, 200));
+          await reader.destroy();
+          reader = null;
+        }
+        await mountOnce('Đã hoàn tất 3 lần gắn/gỡ (sẵn sàng)');
+      });
+
+      void mountOnce('Đã gắn lần đầu');
+    </script>
+  </body>
+</html>

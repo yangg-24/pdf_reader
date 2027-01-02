@@ -6,136 +6,342 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover"
     />
+    <meta name="theme-color" content="#ffffff" />
+    <script>
+      (function () {
+        var theme = null;
+        try {
+          var saved = window.localStorage.getItem('pdf-reader-theme');
+          if (saved === 'light' || saved === 'dark') {
+            theme = saved;
+          }
+        } catch (e) {}
+        if (!theme) {
+          theme =
+            window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
+        }
+        document.documentElement.setAttribute('data-theme', theme);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+          meta.setAttribute('content', theme === 'dark' ? '#0d1117' : '#ffffff');
+        }
+      })();
+    </script>
     <title>Trình đọc PDF</title>
   </head>
   <body>
-    <section id="library-screen" class="library-screen" aria-label="Thư viện sách">
-      <header class="library-header">
-        <div class="library-header-title-group">
-          <h1 class="library-title">Thư viện sách</h1>
-          <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
-        </div>
-        <div class="library-header-actions">
-          <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
-            Thêm sách
-          </label>
-          <input id="library-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
-        </div>
-      </header>
-
-      <div id="library-status-banner" class="status-banner" role="status" hidden></div>
-
-      <div class="library-content">
-        <section id="continue-reading-section" class="continue-reading-section" hidden>
-          <h2 class="library-section-title">Tiếp tục đọc</h2>
-          <div id="continue-reading-slot"></div>
-        </section>
-
-        <section class="library-all-section">
-          <h2 class="library-section-title">Tất cả sách</h2>
-          <p id="library-empty" class="library-empty" hidden>
-            Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
-          </p>
-          <div id="library-grid" class="library-grid"></div>
-        </section>
+    <section id="library-screen" class="library-screen is-wallpaper-enabled is-wallpaper-hero" aria-label="Trang chủ">
+      <div id="library-wallpaper-layer" class="library-wallpaper-layer" aria-hidden="true" hidden>
+        <canvas id="library-wallpaper-canvas" class="library-wallpaper-canvas"></canvas>
+        <img id="library-wallpaper-fallback" class="library-wallpaper-fallback" alt="" hidden />
+        <div class="library-wallpaper-scrim"></div>
       </div>
-    </section>
 
-    <section id="reader-screen" class="reader-screen" aria-label="Đọc sách" hidden>
-      <header class="toolbar">
-        <div class="toolbar-group">
-          <button id="back-to-library-btn" class="back-to-library-btn" type="button">
-            ← Thư viện
-          </button>
-          <span id="file-name" class="file-name">Chưa chọn file</span>
-        </div>
-
-        <div class="toolbar-group">
-          <button id="prev-page-btn" type="button" disabled>Trang trước</button>
-          <span id="page-indicator" class="indicator">Trang 0 / 0</span>
-          <button id="next-page-btn" type="button" disabled>Trang sau</button>
-        </div>
-
-        <div class="toolbar-group">
-          <button id="zoom-out-btn" type="button" aria-label="Thu nhỏ" disabled>−</button>
-          <span id="zoom-indicator" class="indicator">100%</span>
-          <button id="zoom-in-btn" type="button" aria-label="Phóng to" disabled>+</button>
-        </div>
-
-        <div class="toolbar-group">
+      <!-- Phần 1: Màn hình chờ (Hình nền) tách biệt hoàn toàn với vùng cuộn -->
+      <div id="library-hero" class="library-hero" aria-label="Màn hình chờ" hidden>
+        <div class="wallpaper-top-controls">
           <button
-            id="toggle-word-panel-btn"
-            class="toggle-word-panel-btn"
+            id="theme-toggle-btn"
+            class="theme-toggle-btn"
             type="button"
-            aria-expanded="false"
-            aria-controls="word-panel"
+            aria-label="Chuyển sang chế độ tối"
+            aria-pressed="false"
           >
-            Bảng từ (0)
+            <span class="theme-toggle-thumb" aria-hidden="true"></span>
+            <span class="theme-toggle-icon theme-toggle-icon--sun" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="12" cy="12" r="4" />
+                <line x1="12" y1="2.5" x2="12" y2="5.2" />
+                <line x1="12" y1="18.8" x2="12" y2="21.5" />
+                <line x1="2.5" y1="12" x2="5.2" y2="12" />
+                <line x1="18.8" y1="12" x2="21.5" y2="12" />
+                <line x1="5.28" y1="5.28" x2="7.19" y2="7.19" />
+                <line x1="16.81" y1="16.81" x2="18.72" y2="18.72" />
+                <line x1="5.28" y1="18.72" x2="7.19" y2="16.81" />
+                <line x1="16.81" y1="7.19" x2="18.72" y2="5.28" />
+              </svg>
+            </span>
+            <span class="theme-toggle-icon theme-toggle-icon--moon" aria-hidden="true">
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11Z" />
+              </svg>
+            </span>
+          </button>
+
+          <button
+            id="wallpaper-mode-btn"
+            class="wallpaper-mode-btn"
+            type="button"
+            aria-label="Đang dùng nền động. Chạm để chuyển sang nền tĩnh."
+            data-wallpaper-mode="animated"
+          >
+            <svg
+              class="wallpaper-mode-icon"
+              viewBox="0 0 24 24"
+              width="17"
+              height="17"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="3" />
+              <circle cx="8.5" cy="9.5" r="1.5" />
+              <path d="m21 15-4.5-4.5L6 20" />
+            </svg>
+            <span id="wallpaper-mode-label" class="wallpaper-mode-label">Nền động</span>
           </button>
         </div>
-      </header>
 
-      <div id="status-banner" class="status-banner" role="status" hidden></div>
+        <div class="library-hero-clock" aria-hidden="true">
+          <p id="wallpaper-clock-time" class="library-hero-clock-time"></p>
+          <p id="wallpaper-clock-date" class="library-hero-clock-date"></p>
+        </div>
 
-      <div class="workspace">
-        <main id="viewer-container" class="viewer-container">
-          <p id="empty-state" class="empty-state">
-            Đang chuẩn bị trang sách...
-          </p>
-
-          <div id="pdf-page" class="pdf-page" hidden>
-            <canvas id="pdf-canvas"></canvas>
-            <div id="highlight-layer" class="highlight-layer" aria-hidden="true"></div>
-            <div id="text-layer" class="textLayer"></div>
-            <div id="flip-stage" class="flip-stage" aria-hidden="true">
-              <div id="flip-book" class="flip-book"></div>
-            </div>
-          </div>
-        </main>
-
-        <aside id="word-panel" class="word-panel" aria-label="Danh sách từ đã đánh dấu" hidden>
-          <div class="word-panel-header">
-            <h2 class="word-panel-title">Từ đã đánh dấu (<span id="word-count">0</span>)</h2>
-            <div class="word-panel-header-actions">
-              <button id="export-excel-btn" class="export-excel-btn" type="button">
-                Xuất Excel
-              </button>
-              <button
-                id="close-word-panel-btn"
-                class="word-panel-close-btn"
-                type="button"
-                aria-label="Đóng bảng từ"
-                title="Đóng (W)"
-              >
-                ×
-              </button>
-            </div>
-          </div>
-          <div class="word-panel-tools">
-            <div class="word-panel-backup-actions">
-              <button id="backup-json-btn" class="word-panel-secondary-btn" type="button">
-                Sao lưu
-              </button>
-              <button id="restore-json-btn" class="word-panel-secondary-btn" type="button">
-                Khôi phục
-              </button>
-              <input id="restore-json-input" type="file" accept=".json,application/json" hidden />
-            </div>
-          </div>
-          <p id="word-list-empty" class="word-list-empty">
-            Bôi đen một từ trong PDF để thêm vào danh sách.
-          </p>
-          <ul id="word-list" class="word-list"></ul>
-        </aside>
+        <div class="library-hero-footer">
+          <button id="library-hero-scroll-btn" class="library-hero-scroll-btn" type="button">
+            <span>Mở thư viện</span>
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <polyline points="6 15 12 9 18 15" />
+            </svg>
+          </button>
+          <p class="library-hero-hint" aria-hidden="true">Vuốt lên hoặc xuống để mở thư viện</p>
+        </div>
       </div>
 
-      <div id="add-word-bar" class="add-word-bar" hidden>
-        <span id="add-word-preview" class="add-word-preview"></span>
-        <button id="add-word-btn" class="add-word-btn" type="button">
-          Thêm vào bảng
-        </button>
+      <!-- Không gian chính chứa Phần 2 (Thư viện) và Phần 3 (Thói quen đọc) -->
+      <div id="library-workspace" class="library-workspace" aria-hidden="true">
+        <header id="library-header" class="library-header">
+          <div class="library-header-left">
+            <button
+              id="wallpaper-home-btn"
+              class="wallpaper-home-btn"
+              type="button"
+              aria-label="Về màn hình chờ"
+              title="Màn hình chờ"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="20"
+                height="20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+            </button>
+            <div class="library-header-title-group">
+              <h1 id="library-header-title" class="library-title">Thư viện sách</h1>
+              <span id="storage-usage" class="storage-usage">Đang tính dung lượng...</span>
+            </div>
+          </div>
+
+          <nav id="library-section-tabs" class="library-section-tabs" role="tablist" aria-label="Chuyển mục" hidden>
+            <button
+              id="home-tab-library"
+              class="library-section-tab is-active"
+              type="button"
+              role="tab"
+              aria-selected="true"
+              aria-controls="library-pane-library"
+              data-home-section="library"
+            >
+              Thư viện
+            </button>
+            <button
+              id="home-tab-habits"
+              class="library-section-tab"
+              type="button"
+              role="tab"
+              aria-selected="false"
+              aria-controls="library-pane-habits"
+              data-home-section="habits"
+            >
+              Thói quen đọc
+            </button>
+          </nav>
+
+          <div class="library-header-actions">
+            <label id="library-add-btn" class="file-picker-btn library-add-btn" for="library-file-input">
+              Thêm sách
+            </label>
+            <input id="library-file-input" type="file" accept="application/pdf,.pdf" multiple hidden />
+          </div>
+        </header>
+
+        <div id="library-status-banner" class="status-banner" role="status" hidden></div>
+
+        <div id="library-content" class="library-content">
+          <div id="library-panes-track" class="library-panes-track">
+            <!-- Phần 2: Thư viện sách -->
+            <div
+              id="library-pane-library"
+              class="library-pane"
+              role="tabpanel"
+              aria-labelledby="home-tab-library"
+              data-pane="library"
+            >
+              <div class="library-pane-inner">
+                <section id="continue-reading-section" class="continue-reading-section" hidden>
+                  <h2 class="library-section-title">Tiếp tục đọc</h2>
+                  <div id="continue-reading-slot"></div>
+                </section>
+
+                <section class="library-all-section">
+                  <h2 class="library-section-title">Tất cả sách</h2>
+                  <p id="library-empty" class="library-empty" hidden>
+                    Chưa có sách nào. Bấm "Thêm sách" để chọn một hoặc nhiều file PDF.
+                  </p>
+                  <div id="library-grid" class="library-grid"></div>
+                </section>
+              </div>
+            </div>
+
+            <!-- Phần 3: Theo dõi thói quen đọc (chỉ hiển thị trên Android) -->
+            <div
+              id="library-pane-habits"
+              class="library-pane"
+              role="tabpanel"
+              aria-labelledby="home-tab-habits"
+              data-pane="habits"
+              hidden
+            >
+              <div class="library-pane-inner">
+                <section id="library-goals-section" class="library-goals-section" aria-label="Mục tiêu đọc" hidden>
+          <div class="goals-panel">
+            <div class="goals-header-block">
+              <h2 class="goals-title">Mục tiêu đọc</h2>
+              <p class="goals-subtitle">Đọc mỗi ngày, theo dõi tiến độ và hoàn thành thêm nhiều sách.</p>
+            </div>
+
+            <div class="goals-arc-wrap">
+              <svg class="goals-arc-svg" viewBox="0 0 320 190" aria-hidden="true">
+                <path
+                  class="goals-arc-track"
+                  d="M 30 165 A 130 130 0 0 1 290 165"
+                  fill="none"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                />
+                <path
+                  id="goals-arc-progress"
+                  class="goals-arc-progress"
+                  d="M 30 165 A 130 130 0 0 1 290 165"
+                  fill="none"
+                  stroke-width="10"
+                  stroke-linecap="round"
+                />
+              </svg>
+
+              <div class="goals-arc-center">
+                <p class="goals-today-label">Hôm nay</p>
+                <div id="goals-check-badge" class="goals-check-badge" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </div>
+                <p id="goals-minutes" class="goals-minutes">0 phút</p>
+                <p id="goals-meta" class="goals-meta">Mục tiêu: 10 phút/ngày</p>
+                <button id="goals-edit-btn" class="goals-edit-btn" type="button">
+                  Chỉnh mục tiêu ›
+                </button>
+              </div>
+            </div>
+
+            <button id="goals-continue-btn" class="goals-continue-btn" type="button" hidden>
+              <span class="goals-continue-label">Đọc tiếp</span>
+              <span id="goals-continue-book-name" class="goals-continue-book-name"></span>
+            </button>
+
+            <div id="goals-week-row" class="goals-week-row" aria-label="Tiến độ trong tuần"></div>
+
+            <div class="goals-streak-box">
+              <p id="goals-streak-text" class="goals-streak-text">Chuỗi hiện tại: 0 ngày</p>
+              <p id="goals-record-text" class="goals-record-text">Kỷ lục: 0 ngày</p>
+            </div>
+
+            <div id="reading-charts-container" class="reading-charts-container"></div>
+
+            <div class="goals-reminder-card" aria-label="Nhắc giờ đọc">
+              <div class="goals-reminder-row">
+                <div>
+                  <h3 class="goals-reminder-title">Nhắc giờ đọc hằng ngày</h3>
+                  <p class="goals-reminder-hint">Chọn giờ nhắc để duy trì thói quen đọc mỗi ngày.</p>
+                </div>
+                <button
+                  id="goals-reminder-toggle-btn"
+                  class="goals-reminder-toggle"
+                  type="button"
+                  role="switch"
+                  aria-checked="false"
+                >
+                  Đang tắt
+                </button>
+              </div>
+
+              <div class="goals-reminder-time-row">
+                <label class="goals-reminder-time-label" for="goals-reminder-time-input">Giờ nhắc</label>
+                <input id="goals-reminder-time-input" class="goals-reminder-time-input" type="time" value="20:00" />
+              </div>
+
+              <p id="goals-reminder-status" class="goals-reminder-status">Chưa bật nhắc giờ đọc hằng ngày.</p>
+
+              <div class="goals-reminder-actions">
+                <button id="goals-reminder-permission-btn" class="goals-reminder-action-btn" type="button" hidden>
+                  Cấp quyền thông báo
+                </button>
+                <button id="goals-reminder-exact-btn" class="goals-reminder-action-btn" type="button" hidden>
+                  Mở cài đặt nhắc đúng giờ
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
+
+    <section id="reader-screen" class="reader-screen" aria-label="Đọc sách" hidden></section>
 
     <div
       id="delete-book-dialog"
@@ -158,6 +364,34 @@
           <button id="delete-book-cancel-btn" class="dialog-btn dialog-btn--cancel" type="button">
             Hủy
           </button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="goal-edit-dialog"
+      class="dialog-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="goal-edit-title"
+      hidden
+    >
+      <div class="dialog-box goals-dialog-box">
+        <h2 id="goal-edit-title" class="dialog-title">Chỉnh mục tiêu hằng ngày</h2>
+        <p class="dialog-message">Số phút muốn đọc mỗi ngày (1–600). Thay đổi không ảnh hưởng kết quả các ngày đã qua.</p>
+        <div id="goal-preset-buttons" class="goal-preset-buttons">
+          <button type="button" class="goal-preset-btn" data-goal-preset="5">5 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="10">10 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="15">15 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="20">20 phút</button>
+          <button type="button" class="goal-preset-btn" data-goal-preset="30">30 phút</button>
+        </div>
+        <label class="goal-input-label" for="goal-minutes-input">Hoặc nhập số phút</label>
+        <input id="goal-minutes-input" class="goal-minutes-input" type="number" min="1" max="600" step="1" value="10" />
+        <p id="goal-edit-error" class="goal-edit-error" hidden></p>
+        <div class="dialog-actions">
+          <button id="goal-save-btn" class="dialog-btn goals-dialog-save-btn" type="button">Lưu mục tiêu</button>
+          <button id="goal-cancel-btn" class="dialog-btn dialog-btn--cancel" type="button">Hủy</button>
         </div>
       </div>
     </div>
