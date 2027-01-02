@@ -1,3 +1,13 @@
 node_modules/
 dist/
+dist-lib/
 .DS_Store
+3496774162_VSTHEMES-ORG/
+*.jks
+*.keystore
+*.p12
+*.tgz
+.env
+.env.*
+local.properties
+src-tauri/target/
