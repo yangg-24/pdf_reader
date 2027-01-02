@@ -1,4 +1,4 @@
-import { addReadingStatsBatch } from '../app/db.js';
+import { addReadingStatsBatch } from '../db.js';
 import {
   DEFAULT_GOAL_MINUTES,
   splitDurationByLocalDay,
@@ -204,6 +204,7 @@ export function createReadingTracker({
     start,
     stop,
     flush,
+    recordActivity,
     onAppPause: handleAppPause,
     onAppResume: handleAppResume,
     markReaderEntered: () => {

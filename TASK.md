@@ -62,7 +62,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
 - `.gitignore` thêm `*.jks`, `*.keystore`, `*.p12`.
   (Chưa kiểm tra chạy workflow `assembleRelease` trên GitHub Actions — cần 4 GitHub Secrets/keystore.)
 
-## [ ] 6. Tách lõi vào `src/core/`
+## [x] 6. Tách lõi vào `src/core/`
 - Đưa `pdf/`, `word/` và các chế độ đọc trong `src/reader/` vào `src/core/`.
   Thư viện, thói quen đọc, hình nền, sáng/tối ở `src/app/`.
 - API: `createPdfReader(container, { platform, storage, assetBaseUrl, features,

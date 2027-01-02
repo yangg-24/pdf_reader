@@ -1,5 +1,5 @@
-import { preparePdfForLibrary } from '../core/pdf/pdfLoader.js';
-import { saveBook } from '../app/db.js';
+import { preparePdfForLibrary } from '../../core/index.js';
+import { saveBook } from '../db.js';
 
 // Xử lý thêm lần lượt nhiều file PDF: tính hash, đếm trang, vẽ bìa trước rồi mới lưu DB
 export async function importPdfFiles(fileList, { onProgress } = {}) {

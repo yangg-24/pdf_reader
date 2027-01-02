@@ -1,5 +1,5 @@
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { getPlatform } from '../platform/index.js';
+import { getPlatform } from '../../platform/index.js';
 
 function isAndroidPlatform() {
   return Boolean(getPlatform().features.reminders);

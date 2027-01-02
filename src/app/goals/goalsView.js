@@ -4,7 +4,7 @@ import {
   getAppSetting,
   setAppSetting,
   updateTodayReadingGoal,
-} from '../app/db.js';
+} from '../db.js';
 import {
   DEFAULT_GOAL_MINUTES,
   computeStreakStats,
