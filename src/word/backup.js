@@ -1,4 +1,4 @@
-import { saveFile } from '../platform.js';
+import { getPlatform } from '../platform/index.js';
 
 const BACKUP_APP_NAME = 'pdf-reader';
 const BACKUP_SCHEMA_VERSION = 1;
@@ -155,7 +155,8 @@ function validateAndPickImportedWord(raw, index) {
 }
 
 // Tạo và xuất file JSON sao lưu toàn bộ từ của mọi PDF
-export async function exportBackupToJson(rawWords) {
+export async function exportBackupToJson(rawWords, { saveFile } = {}) {
+  const writer = saveFile ?? getPlatform().saveFile;
   const words = (Array.isArray(rawWords) ? rawWords : [])
     .map(sanitizeWordForExport)
     .filter(Boolean)
@@ -170,7 +171,7 @@ export async function exportBackupToJson(rawWords) {
 
   const fileName = `tu-vung-backup-${formatDateYyyyMmDd(new Date())}.json`;
   const jsonBlob = new Blob([JSON.stringify(payload, null, 2)], { type: JSON_MIME_TYPE });
-  const saved = await saveFile(jsonBlob, fileName, JSON_MIME_TYPE);
+  const saved = await writer(jsonBlob, fileName, JSON_MIME_TYPE);
 
   return { fileName, count: words.length, saved };
 }

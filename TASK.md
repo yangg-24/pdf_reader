@@ -28,7 +28,7 @@ Bắt đầu từ nhánh `android` (commit `dfbdb53` hoặc mới hơn), KHÔNG 
   `pdfjs-dist/legacy/build/pdf.worker.min.mjs`, CSS dùng `pdfjs-dist/legacy/web/pdf_viewer.css`.
 - Xong khi: build qua, mở được PDF, bôi đen được chữ.
 
-## [ ] 3. Tách lớp nền tảng
+## [x] 3. Tách lớp nền tảng
 - Thay `src/platform.js` bằng `src/platform/{index,web,capacitor,tauri}.js`, cùng giao diện:
   `saveFile`, `onPause`, `onResume`, `onBack`, `features`. Cập nhật mọi import (`main.js`,
   `backup.js`, `exportExcel.js`, `readingReminder.js`).

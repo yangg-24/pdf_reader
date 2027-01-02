@@ -1,5 +1,9 @@
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { isAndroidPlatform } from '../platform.js';
+import { getPlatform } from '../platform/index.js';
+
+function isAndroidPlatform() {
+  return Boolean(getPlatform().features.reminders);
+}
 
 export const REMINDER_NOTIFICATION_ID = 41001;
 const REMINDER_CHANNEL_ID = 'reading-reminder';

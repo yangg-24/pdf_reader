@@ -1,4 +1,4 @@
-import { saveFile } from '../platform.js';
+import { getPlatform } from '../platform/index.js';
 
 const SHEET_NAME = 'Từ vựng';
 const XLSX_MIME_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -81,7 +81,8 @@ async function loadWorkbookConstructor() {
 }
 
 // Xuất danh sách từ của PDF đang mở ra file .xlsx
-export async function exportWordsToExcel({ entries, docName }) {
+export async function exportWordsToExcel({ entries, docName, saveFile }) {
+  const writer = saveFile ?? getPlatform().saveFile;
   const Workbook = await loadWorkbookConstructor();
 
   const sortedEntries = [...entries].sort((a, b) => {
@@ -129,7 +130,7 @@ export async function exportWordsToExcel({ entries, docName }) {
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: XLSX_MIME_TYPE });
   const fileName = buildExportFileName(docName);
-  const saved = await saveFile(blob, fileName, XLSX_MIME_TYPE);
+  const saved = await writer(blob, fileName, XLSX_MIME_TYPE);
 
   return { fileName, saved };
 }

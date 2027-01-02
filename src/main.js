@@ -27,13 +27,7 @@ import {
   planBackupMerge,
 } from './word/backup.js';
 import { exportWordsToExcel } from './word/exportExcel.js';
-import {
-  applyPlatformClass,
-  isAndroidPlatform,
-  registerAndroidBackButton,
-  registerAppPauseListener,
-  registerAppResumeListener,
-} from './platform.js';
+import { loadPlatform } from './platform/index.js';
 import { createSelectionController } from './word/selection.js';
 import { createWordList } from './word/wordList.js';
 import { formatImportSummary, importPdfFiles } from './library/importBooks.js';
@@ -55,8 +49,9 @@ const ZOOM_STEP = 0.25;
 const DEFAULT_ZOOM = 1.0;
 const SAVE_PROGRESS_DEBOUNCE_MS = 400;
 
-const isAndroid = isAndroidPlatform();
-applyPlatformClass();
+const platform = await loadPlatform();
+const isAndroid = platform.isAndroid;
+platform.applyPlatformClass();
 initPdfWorker();
 
 const libraryScreenEl = document.getElementById('library-screen');
@@ -1114,6 +1109,7 @@ exportExcelBtn.addEventListener('click', async () => {
     const result = await exportWordsToExcel({
       entries,
       docName: state.docName || fileNameEl.textContent,
+      saveFile: platform.saveFile,
     });
     hideBanner();
     if (result?.saved === false) {
@@ -1147,7 +1143,7 @@ backupJsonBtn.addEventListener('click', async () => {
       return;
     }
 
-    const result = await exportBackupToJson(allWords);
+    const result = await exportBackupToJson(allWords, { saveFile: platform.saveFile });
     hideBanner();
     if (result?.saved === false) {
       showBanner('Đã hủy chia sẻ file sao lưu.', 'info');
@@ -1286,12 +1282,12 @@ window.addEventListener('pagehide', () => {
   void saveReadingProgressNow();
   void readingTracker?.flush();
 });
-void registerAppPauseListener(() => {
+platform.onPause(() => {
   animeWallpaper.setAppVisible(false);
   readingTracker?.onAppPause();
   return saveReadingProgressNow();
 });
-void registerAppResumeListener(() => {
+platform.onResume(() => {
   animeWallpaper.setAppVisible(true);
   readingTracker?.onAppResume();
   if (isAndroid && state.screen === 'library' && goalsView) {
@@ -1622,7 +1618,7 @@ updateToolbar();
 showLibraryScreen();
 void refreshLibrary();
 void requestPersistentStorage();
-void registerAndroidBackButton({
+platform.onBack({
   isDialogOpen: () => libraryView.isDeleteDialogOpen() || Boolean(goalsView?.isGoalDialogOpen()),
   closeDialog: () => {
     if (goalsView?.isGoalDialogOpen()) {
