@@ -8,7 +8,8 @@ const MAX_PIXEL_RATIO = 2;
 const MAX_CANVAS_WIDTH = 2048;
 const CLOCK_REFRESH_INTERVAL_MS = 15000;
 const STANDBY_SWIPE_THRESHOLD_PX = 56;
-const STANDBY_WHEEL_THRESHOLD_PX = 36;
+const STANDBY_WHEEL_THRESHOLD_PX = 48;
+const STANDBY_WHEEL_COOLDOWN_MS = 500;
 
 // Tỉ lệ khung ảnh đã cắt sát vùng nhân vật (2048x1197)
 const IMAGE_ASPECT = 2048 / 1197;
@@ -281,7 +282,6 @@ export function createAnimeWallpaper({
   fallbackImgEl,
   heroEl,
   workspaceEl,
-  enterBtnEl,
   clockTimeEl,
   clockDateEl,
   modeToggleBtn,
@@ -317,6 +317,7 @@ export function createAnimeWallpaper({
   let standbyPointer = null;
   let wheelAccumY = 0;
   let wheelResetTimerId = null;
+  let standbyEnteredAt = 0;
 
   const reducedMotionQuery =
     typeof window.matchMedia === 'function'
@@ -694,15 +695,31 @@ export function createAnimeWallpaper({
     }
   }
 
+  function normalizeWheelDeltaY(event) {
+    if (event.deltaMode === 1) {
+      return event.deltaY * 24;
+    }
+    if (event.deltaMode === 2) {
+      return event.deltaY * (window.innerHeight || 600);
+    }
+    return event.deltaY;
+  }
+
   function handleStandbyWheel(event) {
-    if (!isStandby || !isScreenActive) {
+    if (!isStandby || !isScreenActive || event.ctrlKey) {
+      return;
+    }
+    // Chặn quán tính cuộn của trackpad MacBook ngay sau khi vừa quay về Màn hình chờ
+    if (performance.now() - standbyEnteredAt < STANDBY_WHEEL_COOLDOWN_MS) {
+      event.preventDefault();
+      wheelAccumY = 0;
       return;
     }
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
       return;
     }
     event.preventDefault();
-    wheelAccumY += Math.abs(event.deltaY);
+    wheelAccumY += Math.abs(normalizeWheelDeltaY(event));
     if (wheelResetTimerId !== null) {
       clearTimeout(wheelResetTimerId);
     }
@@ -742,10 +759,6 @@ export function createAnimeWallpaper({
     syncPresentation();
   }
 
-  function handleEnterClick() {
-    requestEnterWorkspace();
-  }
-
   function handleReducedMotionChange() {
     syncPresentation();
   }
@@ -760,7 +773,6 @@ export function createAnimeWallpaper({
   canvasEl?.addEventListener('webglcontextlost', handleContextLost);
   canvasEl?.addEventListener('webglcontextrestored', handleContextRestored);
   modeToggleBtn?.addEventListener('click', handleModeToggle);
-  enterBtnEl?.addEventListener('click', handleEnterClick);
   if (reducedMotionQuery?.addEventListener) {
     reducedMotionQuery.addEventListener('change', handleReducedMotionChange);
   }
@@ -777,6 +789,9 @@ export function createAnimeWallpaper({
       isStandby = nextStandby;
       wheelAccumY = 0;
       standbyPointer = null;
+      if (nextStandby) {
+        standbyEnteredAt = performance.now();
+      }
       syncPresentation();
     },
     isStandby: () => isStandby,
@@ -823,7 +838,6 @@ export function createAnimeWallpaper({
       canvasEl?.removeEventListener('webglcontextlost', handleContextLost);
       canvasEl?.removeEventListener('webglcontextrestored', handleContextRestored);
       modeToggleBtn?.removeEventListener('click', handleModeToggle);
-      enterBtnEl?.removeEventListener('click', handleEnterClick);
       if (reducedMotionQuery?.removeEventListener) {
         reducedMotionQuery.removeEventListener('change', handleReducedMotionChange);
       }

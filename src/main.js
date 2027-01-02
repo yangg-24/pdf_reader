@@ -64,8 +64,7 @@ const libraryWallpaperCanvasEl = document.getElementById('library-wallpaper-canv
 const libraryWallpaperFallbackEl = document.getElementById('library-wallpaper-fallback');
 const libraryHeroEl = document.getElementById('library-hero');
 const libraryWorkspaceEl = document.getElementById('library-workspace');
-const libraryHeroScrollBtn = document.getElementById('library-hero-scroll-btn');
-const wallpaperHomeBtn = document.getElementById('wallpaper-home-btn');
+const libraryHeaderEl = document.getElementById('library-header');
 const wallpaperClockTimeEl = document.getElementById('wallpaper-clock-time');
 const wallpaperClockDateEl = document.getElementById('wallpaper-clock-date');
 const wallpaperModeBtn = document.getElementById('wallpaper-mode-btn');
@@ -117,6 +116,7 @@ let lastSavedZoom = 0;
 let isReturningToLibrary = false;
 let lastSavedDocs = [];
 let homePaneSwipe = null;
+let homeSectionChangedAt = 0;
 let activeLoadId = 0;
 
 function showToast(message, durationMs = 1500) {
@@ -270,6 +270,9 @@ function setHomeSection(nextSection, { resetScroll = false } = {}) {
     target = 'library';
   }
 
+  if (state.homeSection !== target) {
+    homeSectionChangedAt = performance.now();
+  }
   state.homeSection = target;
 
   const isStandby = target === 'wallpaper';
@@ -331,7 +334,6 @@ animeWallpaper = createAnimeWallpaper({
   fallbackImgEl: libraryWallpaperFallbackEl,
   heroEl: libraryHeroEl,
   workspaceEl: libraryWorkspaceEl,
-  enterBtnEl: libraryHeroScrollBtn,
   clockTimeEl: wallpaperClockTimeEl,
   clockDateEl: wallpaperClockDateEl,
   modeToggleBtn: wallpaperModeBtn,
@@ -342,9 +344,173 @@ animeWallpaper = createAnimeWallpaper({
   },
 });
 
-wallpaperHomeBtn?.addEventListener('click', () => {
-  setHomeSection('wallpaper');
-});
+// Quay về Màn hình chờ bằng cách kéo/vuốt xuống khi đang ở đỉnh Thư viện, Thói quen đọc hoặc trên Header
+// (hỗ trợ cả cảm ứng Android, chuột web và trackpad MacBook có quán tính)
+function isHomeGestureBlocked(target) {
+  if (libraryView.isDeleteDialogOpen() || Boolean(goalsView?.isGoalDialogOpen())) {
+    return true;
+  }
+  if (target instanceof Element) {
+    return Boolean(target.closest('.heatmap-scroll, input, button, label, select, textarea, a'));
+  }
+  return false;
+}
+
+function normalizeWheelPx(event, refHeight) {
+  if (event.deltaMode === 1) {
+    return event.deltaY * 24;
+  }
+  if (event.deltaMode === 2) {
+    return event.deltaY * (refHeight || window.innerHeight || 600);
+  }
+  return event.deltaY;
+}
+
+function bindPullDownToStandby(paneEl, sectionName, { isHeader = false } = {}) {
+  if (!paneEl) {
+    return;
+  }
+
+  let atTopSince = paneEl.scrollTop <= 1 ? 0 : null;
+  let touchState = null;
+  let wheelAccum = 0;
+  let wheelResetTimer = null;
+
+  const resetWheel = () => {
+    wheelAccum = 0;
+    if (wheelResetTimer !== null) {
+      clearTimeout(wheelResetTimer);
+      wheelResetTimer = null;
+    }
+  };
+
+  if (!isHeader) {
+    paneEl.addEventListener(
+      'scroll',
+      () => {
+        if (paneEl.scrollTop <= 1) {
+          if (atTopSince === null) {
+            atTopSince = performance.now();
+          }
+        } else {
+          atTopSince = null;
+          resetWheel();
+        }
+      },
+      { passive: true }
+    );
+  }
+
+  const canHandle = () =>
+    state.screen === 'library' &&
+    state.homeSection !== 'wallpaper' &&
+    (isHeader || state.homeSection === sectionName);
+
+  paneEl.addEventListener(
+    'touchstart',
+    (event) => {
+      if (!canHandle() || event.touches.length !== 1 || isHomeGestureBlocked(event.target)) {
+        touchState = null;
+        return;
+      }
+      if (!isHeader && paneEl.scrollTop > 1) {
+        touchState = null;
+        return;
+      }
+      const touch = event.touches[0];
+      touchState = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        triggered: false,
+      };
+    },
+    { passive: true }
+  );
+
+  paneEl.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!touchState || touchState.triggered || event.touches.length !== 1) {
+        return;
+      }
+      if (!isHeader && paneEl.scrollTop > 1) {
+        touchState = null;
+        return;
+      }
+      const touch = event.touches[0];
+      const dx = touch.clientX - touchState.startX;
+      const dy = touch.clientY - touchState.startY;
+      // Chỉ quay về Màn hình chờ khi kéo xuống rõ ràng tại đỉnh; kéo lên vẫn cuộn xem nội dung bình thường
+      const minPull = isHeader ? 52 : 76;
+      if (dy >= minPull && dy > Math.abs(dx) * 1.45) {
+        touchState.triggered = true;
+        resetWheel();
+        setHomeSection('wallpaper');
+      }
+    },
+    { passive: true }
+  );
+
+  const clearTouch = () => {
+    touchState = null;
+  };
+  paneEl.addEventListener('touchend', clearTouch, { passive: true });
+  paneEl.addEventListener('touchcancel', clearTouch, { passive: true });
+
+  paneEl.addEventListener(
+    'wheel',
+    (event) => {
+      if (!canHandle() || event.ctrlKey || isHomeGestureBlocked(event.target)) {
+        return;
+      }
+      // Cooldown tránh quán tính trackpad MacBook vừa vào Thư viện đã bật ngược về Màn hình chờ
+      if (performance.now() - homeSectionChangedAt < 500) {
+        resetWheel();
+        return;
+      }
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+        return;
+      }
+      const deltaY = normalizeWheelPx(event, paneEl.clientHeight);
+      if (deltaY >= 0) {
+        resetWheel();
+        return;
+      }
+      if (!isHeader) {
+        if (paneEl.scrollTop > 1) {
+          atTopSince = null;
+          resetWheel();
+          return;
+        }
+        // Chờ 260ms sau khi cuộn từ dưới lên chạm đỉnh để bỏ qua quán tính trackpad MacBook
+        if (atTopSince === null || performance.now() - atTopSince < 260) {
+          resetWheel();
+          return;
+        }
+      }
+
+      wheelAccum += Math.abs(deltaY);
+      if (wheelResetTimer !== null) {
+        clearTimeout(wheelResetTimer);
+      }
+      wheelResetTimer = setTimeout(() => {
+        wheelAccum = 0;
+        wheelResetTimer = null;
+      }, 220);
+
+      const threshold = isHeader ? 80 : 120;
+      if (wheelAccum >= threshold) {
+        resetWheel();
+        setHomeSection('wallpaper');
+      }
+    },
+    { passive: true }
+  );
+}
+
+bindPullDownToStandby(libraryHeaderEl, null, { isHeader: true });
+bindPullDownToStandby(libraryPaneLibraryEl, 'library');
+bindPullDownToStandby(libraryPaneHabitsEl, 'habits');
 
 homeTabLibraryBtn?.addEventListener('click', () => {
   setHomeSection('library');

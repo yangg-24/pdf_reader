@@ -2,10 +2,20 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Chọn loại APK cần build"
+        type: choice
+        required: true
+        default: debug
+        options:
+          - debug
+          - release
 
 jobs:
   build-apk-debug:
     name: Build Debug APK
+    if: ${{ inputs.build_type != 'release' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -46,6 +56,7 @@ jobs:
 
   build-apk-release:
     name: Build Release APK
+    if: ${{ inputs.build_type == 'release' }}
     runs-on: ubuntu-latest
 
     steps:
@@ -79,10 +90,10 @@ jobs:
         run: |
           set +x
           if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
-            echo "Thiếu secret ANDROID_KEYSTORE_BASE64" >&2
+            echo "::error::Thiếu secret ANDROID_KEYSTORE_BASE64" >&2
             exit 1
           fi
-          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\n\r ' | base64 --decode > "${RUNNER_TEMP}/release.jks"
 
       - name: Build release APK
         working-directory: android
